@@ -178,6 +178,10 @@ class SpeechBubbleView: NSView {
             bgColor = NSColor(red: 1.0, green: 0.97, blue: 0.90, alpha: 1.0)      // 연한 앰버
             borderColor = NSColor(red: 0.91, green: 0.76, blue: 0.51, alpha: 1.0) // 앰버 테두리
             tailColor = bgColor
+        } else if skin == .winter {
+            bgColor = NSColor(red: 0.902, green: 0.929, blue: 1.0, alpha: 1.0)   // 눈빛 파스텔 블루 (여름 아쿠아보다 보랏빛 쪽)
+            borderColor = NSColor(red: 0.706, green: 0.761, blue: 0.933, alpha: 1.0) // 얼음 테두리
+            tailColor = bgColor
         } else {
             bgColor = NSColor.white
             borderColor = NSColor(white: 0.85, alpha: 1.0)

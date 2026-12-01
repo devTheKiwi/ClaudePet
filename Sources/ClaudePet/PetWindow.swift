@@ -7,6 +7,25 @@ enum PetMode {
     case desktop
 }
 
+// MARK: - Winter Hat (겨울 에디션 세션 펫 모자)
+
+/// 겨울 에디션 세션 펫이 쓰는 모자. 데스크톱 펫은 루돌프라 안 쓴다.
+enum WinterHat {
+    case santa
+    case earmuffs
+
+    var other: WinterHat { self == .santa ? .earmuffs : .santa }
+
+    /// 새 세션 펫 모자 — 지금 떠 있는 세션 펫이 덜 쓴 모자, 같으면 바로 전에 준 모자의 반대.
+    /// 여럿이 같이 있으면 둘이 섞이고, 세션을 하나씩만 띄워도 세션마다 번갈아 나온다.
+    static func next(worn: [WinterHat], last: WinterHat) -> WinterHat {
+        let santa = worn.filter { $0 == .santa }.count
+        let earmuffs = worn.count - santa
+        if santa != earmuffs { return santa < earmuffs ? .santa : .earmuffs }
+        return last.other
+    }
+}
+
 // MARK: - Pet Skin
 
 enum PetSkinType: String, CaseIterable {
@@ -14,6 +33,7 @@ enum PetSkinType: String, CaseIterable {
     case spring = "봄 에디션 🌸"
     case summer = "여름 에디션 🍉"
     case autumn = "가을 에디션 🍁"
+    case winter = "겨울 에디션 ❄️"
 }
 
 // MARK: - Petal Particle (봄 에디션용)
@@ -310,6 +330,10 @@ class PetView: NSView {
     var skin: PetSkinType = .basic {
         didSet { needsDisplay = true }
     }
+    /// 겨울 에디션에서 쓸 모자 (세션 펫만). AppDelegate 가 펫을 만들 때 번갈아 정한다.
+    var winterHat: WinterHat = .santa {
+        didSet { needsDisplay = true }
+    }
     var workingSeconds: Int = 0
     var showTimer: Bool = true
 
@@ -331,6 +355,10 @@ class PetView: NSView {
     // 가을 에디션 파티클 (떨어지는 낙엽)
     private var leaves: [Petal] = []
     private let maxLeaves = 8
+
+    // 겨울 에디션 파티클 (내리는 눈)
+    private var snowflakes: [Petal] = []
+    private let maxSnowflakes = 8
 
     init(frame: NSRect, color: PetColor) {
         self.bodyColor = color.body
@@ -493,9 +521,17 @@ class PetView: NSView {
             drawSummerTubeBack(centerX: centerX, bodyY: bodyY)
         }
 
-        // === 가을: 목도리 뒤쪽 (목 뒤로 감김) ===
+        // === 가을·겨울: 목도리 뒤쪽 (목 뒤로 감김). 겨울 데스크톱 펫(루돌프)은 방울 목걸이 뒤쪽 ===
         if skin == .autumn {
-            drawAutumnScarfBack(centerX: centerX, bodyY: bodyY)
+            drawScarfBack(centerX: centerX, bodyY: bodyY, stripes: autumnScarfStripes)
+        }
+        let isRudolph = skin == .winter && petMode == .desktop
+        if skin == .winter {
+            if isRudolph {
+                drawRudolphCollar(centerX: centerX, bodyY: bodyY, back: true)
+            } else {
+                drawScarfBack(centerX: centerX, bodyY: bodyY, stripes: winterScarfStripes)
+            }
         }
 
         // === 몸통 ===
@@ -513,6 +549,11 @@ class PetView: NSView {
         let headY = bodyY + bodyHeight - 14
 
         NSBezierPath(roundedRect: NSRect(x: headX, y: headY, width: headWidth, height: headHeight), xRadius: 12, yRadius: 10).fill()
+
+        // === 겨울 루돌프: 코 빛 (눈보다 먼저 깔아야 눈 흰자가 빛에 안 덮인다) ===
+        if isRudolph {
+            drawRudolphNoseGlow(centerX: centerX, bodyY: bodyY)
+        }
 
         // === 눈 ===
         let eyeY = bodyY + bodyHeight - 6
@@ -535,8 +576,15 @@ class PetView: NSView {
         NSBezierPath(ovalIn: NSRect(x: leftEyeX + 2 + pupilDx, y: eyeY + 2.5, width: 3.5, height: 3.5)).fill()
         NSBezierPath(ovalIn: NSRect(x: rightEyeX + 2 + pupilDx, y: eyeY + 2.5, width: 3.5, height: 3.5)).fill()
 
-        // === Desktop 모드: 동그란 뿔테 ===
-        if petMode == .desktop {
+        // === 겨울: 루돌프 빨간 코 / 세션 펫 볼터치 ===
+        if isRudolph {
+            drawRudolphNose(centerX: centerX, bodyY: bodyY)
+        } else if skin == .winter {
+            drawWinterCheeks(centerX: centerX, bodyY: bodyY)
+        }
+
+        // === Desktop 모드: 동그란 뿔테 (겨울엔 루돌프라 안경을 벗는다) ===
+        if petMode == .desktop && !isRudolph {
             drawGlasses(centerX: centerX, leftEyeX: leftEyeX, rightEyeX: rightEyeX, eyeY: eyeY)
         }
 
@@ -563,6 +611,10 @@ class PetView: NSView {
             drawAutumnAccessory(centerX: centerX, bodyY: bodyY, headTopY: headY + headHeight)
             updateAndDrawLeaves()
         }
+        if skin == .winter {
+            drawWinterAccessory(centerX: centerX, bodyY: bodyY, headTopY: headY + headHeight)
+            updateAndDrawSnow()
+        }
 
         // === Desktop 모드: 커피잔 (맨 앞 — 스킨 장식 다음에 그려야 목도리·튜브에 안 가려진다) ===
         if petMode == .desktop {
@@ -575,8 +627,10 @@ class PetView: NSView {
     private let mapleColor     = NSColor(red: 0.753, green: 0.263, blue: 0.165, alpha: 1)
     private let mapleDarkColor = NSColor(red: 0.549, green: 0.173, blue: 0.110, alpha: 1)
     private let leafStemColor  = NSColor(red: 0.471, green: 0.306, blue: 0.173, alpha: 1)
-    private let scarfColorA    = NSColor(red: 0.698, green: 0.243, blue: 0.173, alpha: 1)
-    private let scarfColorB    = NSColor(red: 0.871, green: 0.776, blue: 0.620, alpha: 1)
+    private let autumnScarfStripes: [NSColor] = [
+        NSColor(red: 0.698, green: 0.243, blue: 0.173, alpha: 1),   // 러스트
+        NSColor(red: 0.871, green: 0.776, blue: 0.620, alpha: 1),   // 크림
+    ]
     private let autumnLeafColors: [NSColor] = [
         NSColor(red: 0.753, green: 0.263, blue: 0.165, alpha: 1),   // 단풍 빨강
         NSColor(red: 0.839, green: 0.471, blue: 0.173, alpha: 1),   // 주황
@@ -637,73 +691,8 @@ class PetView: NSView {
         NSGraphicsContext.restoreGraphicsState()
     }
 
-    // 목도리 중심 y — 목이 없는 체형이라 얼굴이 아니라 머리 아래 어깨선에 걸쳐야 '두른' 것으로 읽힌다
-    private func autumnScarfY(bodyY: CGFloat) -> CGFloat { bodyY + 13 }
-
-    /// 줄무늬 목도리 한 장 (호출 측 클립으로 앞/뒤 절반만 보이게)
-    private func drawAutumnScarfBand(centerX: CGFloat, bodyY: CGFloat) {
-        let sy = autumnScarfY(bodyY: bodyY)
-        let outerW: CGFloat = 40, outerH: CGFloat = 11
-        let panels = 9
-        let pw = outerW / CGFloat(panels)
-        let oval = NSRect(x: centerX - outerW / 2, y: sy - outerH / 2, width: outerW, height: outerH)
-
-        // 세로 패널로 니트 줄무늬 (파라솔 캐노피와 같은 트릭)
-        for i in 0..<panels {
-            NSGraphicsContext.saveGraphicsState()
-            let sx = centerX - outerW / 2 + CGFloat(i) * pw
-            NSBezierPath(rect: NSRect(x: sx, y: sy - outerH, width: pw + 0.5, height: outerH * 2)).addClip()
-            (i % 2 == 0 ? scarfColorA : scarfColorB).setFill()
-            NSBezierPath(ovalIn: oval).fill()
-            NSGraphicsContext.restoreGraphicsState()
-        }
-        NSColor(white: 0.0, alpha: 0.14).setStroke()
-        let edge = NSBezierPath(ovalIn: oval)
-        edge.lineWidth = 0.8
-        edge.stroke()
-    }
-
-    /// 목도리 뒤쪽(위 절반) — 몸통 그리기 전에 호출
-    private func drawAutumnScarfBack(centerX: CGFloat, bodyY: CGFloat) {
-        let sy = autumnScarfY(bodyY: bodyY)
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(rect: NSRect(x: 0, y: sy, width: bounds.width, height: bounds.height - sy)).addClip()
-        drawAutumnScarfBand(centerX: centerX, bodyY: bodyY)
-        NSGraphicsContext.restoreGraphicsState()
-    }
-
     private func drawAutumnAccessory(centerX: CGFloat, bodyY: CGFloat, headTopY: CGFloat) {
-        // === 목도리 앞쪽(아래 절반) — 머리 그린 뒤라 '두른' 느낌 ===
-        let sy = autumnScarfY(bodyY: bodyY)
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(rect: NSRect(x: 0, y: 0, width: bounds.width, height: sy)).addClip()
-        drawAutumnScarfBand(centerX: centerX, bodyY: bodyY)
-        NSGraphicsContext.restoreGraphicsState()
-
-        // === 늘어진 꼬리 (걸음에 맞춰 흔들림) ===
-        let sway = sin(CGFloat(animationFrame) * 0.16) * 1.6
-        let tw: CGFloat = 6.5, tlen: CGFloat = 10
-        NSGraphicsContext.saveGraphicsState()
-        let tailXF = NSAffineTransform()
-        tailXF.translateX(by: centerX + 10 + sway * 0.4, yBy: sy - 1)
-        tailXF.rotate(byRadians: sway * 0.045)
-        tailXF.concat()
-        for i in 0..<4 {
-            (i % 2 == 0 ? scarfColorA : scarfColorB).setFill()
-            NSBezierPath(roundedRect: NSRect(x: -tw / 2, y: -CGFloat(i + 1) * (tlen / 4),
-                                             width: tw, height: tlen / 4 + 0.4),
-                         xRadius: 1.2, yRadius: 1.2).fill()
-        }
-        scarfColorB.setStroke()
-        for f in [CGFloat(-1), CGFloat(0), CGFloat(1)] {
-            let fringe = NSBezierPath()
-            fringe.move(to: NSPoint(x: f * 2.2, y: -tlen))
-            fringe.line(to: NSPoint(x: f * 2.2 + sway * 0.25, y: -tlen - 3))
-            fringe.lineWidth = 1
-            fringe.lineCapStyle = .round
-            fringe.stroke()
-        }
-        NSGraphicsContext.restoreGraphicsState()
+        drawScarfFront(centerX: centerX, bodyY: bodyY, stripes: autumnScarfStripes)
 
         // === 단풍잎 (머리 위로 띄움) ===
         let tilt = sin(CGFloat(animationFrame) * 0.09) * 0.10 - 0.30
@@ -757,6 +746,400 @@ class PetView: NSView {
             }
         }
         leaves = active
+    }
+
+    // MARK: - Scarf (가을·겨울 공용)
+    // 목도리는 가을·겨울이 같이 두르는 몸통 레이어다. 모양은 같고 줄무늬 색만 스킨마다 다르다.
+
+    // 목도리 중심 y — 목이 없는 체형이라 얼굴이 아니라 머리 아래 어깨선에 걸쳐야 '두른' 것으로 읽힌다
+    private func scarfY(bodyY: CGFloat) -> CGFloat { bodyY + 13 }
+
+    /// 줄무늬 목도리 한 장 (호출 측 클립으로 앞/뒤 절반만 보이게). 줄무늬는 stripes 를 차례로 돈다.
+    private func drawScarfBand(centerX: CGFloat, bodyY: CGFloat, stripes: [NSColor]) {
+        let sy = scarfY(bodyY: bodyY)
+        let outerW: CGFloat = 40, outerH: CGFloat = 11
+        let panels = 9
+        let pw = outerW / CGFloat(panels)
+        let oval = NSRect(x: centerX - outerW / 2, y: sy - outerH / 2, width: outerW, height: outerH)
+
+        // 세로 패널로 니트 줄무늬 (파라솔 캐노피와 같은 트릭)
+        for i in 0..<panels {
+            NSGraphicsContext.saveGraphicsState()
+            let sx = centerX - outerW / 2 + CGFloat(i) * pw
+            NSBezierPath(rect: NSRect(x: sx, y: sy - outerH, width: pw + 0.5, height: outerH * 2)).addClip()
+            stripes[i % stripes.count].setFill()
+            NSBezierPath(ovalIn: oval).fill()
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        NSColor(white: 0.0, alpha: 0.14).setStroke()
+        let edge = NSBezierPath(ovalIn: oval)
+        edge.lineWidth = 0.8
+        edge.stroke()
+    }
+
+    /// 목도리 뒤쪽(위 절반) — 몸통 그리기 전에 호출
+    private func drawScarfBack(centerX: CGFloat, bodyY: CGFloat, stripes: [NSColor]) {
+        let sy = scarfY(bodyY: bodyY)
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: NSRect(x: 0, y: sy, width: bounds.width, height: bounds.height - sy)).addClip()
+        drawScarfBand(centerX: centerX, bodyY: bodyY, stripes: stripes)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    /// 목도리 앞쪽(아래 절반) + 늘어진 꼬리 — 머리 그린 뒤에 호출해야 '두른' 느낌. 술은 두 번째 색.
+    private func drawScarfFront(centerX: CGFloat, bodyY: CGFloat, stripes: [NSColor]) {
+        let sy = scarfY(bodyY: bodyY)
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: NSRect(x: 0, y: 0, width: bounds.width, height: sy)).addClip()
+        drawScarfBand(centerX: centerX, bodyY: bodyY, stripes: stripes)
+        NSGraphicsContext.restoreGraphicsState()
+
+        // === 늘어진 꼬리 (걸음에 맞춰 흔들림) ===
+        let sway = sin(CGFloat(animationFrame) * 0.16) * 1.6
+        let tw: CGFloat = 6.5, tlen: CGFloat = 10
+        NSGraphicsContext.saveGraphicsState()
+        let tailXF = NSAffineTransform()
+        tailXF.translateX(by: centerX + 10 + sway * 0.4, yBy: sy - 1)
+        tailXF.rotate(byRadians: sway * 0.045)
+        tailXF.concat()
+        for i in 0..<4 {
+            stripes[i % stripes.count].setFill()
+            NSBezierPath(roundedRect: NSRect(x: -tw / 2, y: -CGFloat(i + 1) * (tlen / 4),
+                                             width: tw, height: tlen / 4 + 0.4),
+                         xRadius: 1.2, yRadius: 1.2).fill()
+        }
+        stripes[1].setStroke()
+        for f in [CGFloat(-1), CGFloat(0), CGFloat(1)] {
+            let fringe = NSBezierPath()
+            fringe.move(to: NSPoint(x: f * 2.2, y: -tlen))
+            fringe.line(to: NSPoint(x: f * 2.2 + sway * 0.25, y: -tlen - 3))
+            fringe.lineWidth = 1
+            fringe.lineCapStyle = .round
+            fringe.stroke()
+        }
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    // MARK: - Winter Skin
+    // 세션 펫은 세모 산타 모자와 귀도리를 번갈아 쓰고(winterHat) 레드·크림·그린 목도리를 두른다.
+    // 데스크톱 펫은 루돌프 — 뿔·빛나는 빨간 코·방울 목걸이, 안경은 벗고 커피만 든다. 파티클은 눈.
+    // 모양과 값은 겨울 에디션 최종 시안 보드에서 사용자가 고른 그대로다.
+
+    // 레드·그린만 두르면 실제 크기에서 몸통색(주황·분홍·초록)에 묻혀 어두운 띠로 보여, 사이사이 크림을 넣는다
+    private let winterScarfStripes: [NSColor] = [
+        NSColor(red: 0.776, green: 0.204, blue: 0.188, alpha: 1),   // 레드
+        NSColor(red: 0.941, green: 0.925, blue: 0.894, alpha: 1),   // 크림
+        NSColor(red: 0.227, green: 0.510, blue: 0.322, alpha: 1),   // 그린
+        NSColor(red: 0.941, green: 0.925, blue: 0.894, alpha: 1),   // 크림
+    ]
+
+    private func drawWinterAccessory(centerX: CGFloat, bodyY: CGFloat, headTopY: CGFloat) {
+        let walking = state == .walkingLeft || state == .walkingRight
+        let f = CGFloat(animationFrame)
+        if petMode == .desktop {
+            drawAntlers(centerX: centerX, headTopY: headTopY)
+            drawRudolphCollar(centerX: centerX, bodyY: bodyY, back: false)
+            drawBell(centerX: centerX, bodyY: bodyY, swing: walking ? sin(f * 0.6) * 0.32 : sin(f * 0.16) * 0.1)
+        } else {
+            switch winterHat {
+            case .santa:
+                drawSantaHat(centerX: centerX, headTopY: headTopY,
+                             sway: walking ? sin(f * 0.6) * 1.4 : sin(f * 0.16) * 1.6 * 0.6)
+            case .earmuffs:
+                drawEarmuffs(centerX: centerX, headTopY: headTopY)
+            }
+            drawScarfFront(centerX: centerX, bodyY: bodyY, stripes: winterScarfStripes)
+        }
+    }
+
+    private func fillDot(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) {
+        NSBezierPath(ovalIn: NSRect(x: x - r, y: y - r, width: r * 2, height: r * 2)).fill()
+    }
+
+    /// 세션 펫 볼터치 (눈 바깥 아래)
+    private func drawWinterCheeks(centerX: CGFloat, bodyY: CGFloat) {
+        NSColor(red: 1.0, green: 112 / 255, blue: 132 / 255, alpha: 0.42).setFill()
+        for cx in [centerX - 10.4, centerX + 11.4] {
+            NSBezierPath(ovalIn: NSRect(x: cx - 2.7, y: bodyY + 21.4 - 1.6, width: 5.4, height: 3.2)).fill()
+        }
+    }
+
+    // --- 털 (산타 모자 챙·방울, 귀도리) ---
+    private let furColor = NSColor(red: 251 / 255, green: 251 / 255, blue: 249 / 255, alpha: 1)
+    // 흰 창 위에서도 털 뭉치 윤곽이 보이게, 한 겹 크게 깔아 테두리로 쓴다
+    private let furEdgeColor = NSColor(red: 128 / 255, green: 142 / 255, blue: 168 / 255, alpha: 0.45)
+
+    /// 털 띠: 둥근 띠 + 위아래로 살짝 엇갈린 털 뭉치 6개. grow 만큼 키워 그리면 테두리가 된다.
+    private func furBandShape(x0: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, grow: CGFloat) {
+        let n = 6
+        let step = (w - h) / CGFloat(n - 1)
+        NSBezierPath(roundedRect: NSRect(x: x0 - w / 2 - grow, y: y - h / 2 - grow, width: w + grow * 2, height: h + grow * 2),
+                     xRadius: h / 2 + grow, yRadius: h / 2 + grow).fill()
+        for i in 0..<n {
+            fillDot(x0 - w / 2 + h / 2 + CGFloat(i) * step, y + (i % 2 == 1 ? 0.45 : -0.35), h * 0.56 + grow)
+        }
+    }
+
+    private func drawFurBand(x0: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) {
+        furEdgeColor.setFill()
+        furBandShape(x0: x0, y: y, w: w, h: h, grow: 0.6)
+        furColor.setFill()
+        furBandShape(x0: x0, y: y, w: w, h: h, grow: 0)
+    }
+
+    private func drawPompom(x: CGFloat, y: CGFloat, r: CGFloat) {
+        furEdgeColor.setFill()
+        fillDot(x, y, r + 0.6)
+        furColor.setFill()
+        fillDot(x, y, r)
+        NSColor(red: 176 / 255, green: 192 / 255, blue: 216 / 255, alpha: 0.35).setFill()
+        fillDot(x + r * 0.28, y - r * 0.3, r * 0.55)
+        NSColor(red: 1, green: 1, blue: 1, alpha: 0.95).setFill()
+        fillDot(x - r * 0.32, y + r * 0.34, r * 0.3)
+    }
+
+    /// 복슬복슬한 털 뭉치 (가운데 원 + 가장자리 작은 원 9개)
+    private func drawFluffBall(x: CGFloat, y: CGFloat, r: CGFloat) {
+        let n = 9
+        func ring(_ grow: CGFloat) {
+            for i in 0..<n {
+                let a = CGFloat(i) / CGFloat(n) * 2 * .pi
+                fillDot(x + cos(a) * r * 0.92, y + sin(a) * r * 0.92, r * 0.36 + grow)
+            }
+        }
+        furEdgeColor.setFill()
+        fillDot(x, y, r + 0.6)
+        ring(0.6)
+        furColor.setFill()
+        fillDot(x, y, r)
+        ring(0)
+        NSColor(red: 176 / 255, green: 192 / 255, blue: 216 / 255, alpha: 0.30).setFill()
+        fillDot(x + r * 0.22, y - r * 0.28, r * 0.62)
+        NSColor(red: 1, green: 1, blue: 1, alpha: 0.95).setFill()
+        fillDot(x - r * 0.3, y + r * 0.32, r * 0.26)
+    }
+
+    // --- 세션 펫: 산타 모자 ---
+    private let santaHatColor     = NSColor(red: 208 / 255, green: 40 / 255, blue: 50 / 255, alpha: 1)
+    private let santaHatDarkColor = NSColor(red: 146 / 255, green: 22 / 255, blue: 34 / 255, alpha: 1)
+
+    /// 끝이 옆으로 접힌 세모 산타 모자. sway 는 걸음·숨쉬기 흔들림 — 끝의 털 방울이 달랑인다.
+    private func drawSantaHat(centerX: CGFloat, headTopY ht: CGFloat, sway s: CGFloat) {
+        let x0 = centerX + 0.5
+        let tipX = x0 + 15.2 + s * 0.6, tipY = ht + 3.4 + s * 0.2
+
+        // 원뿔: 왼쪽 옆선 → 접힌 꼭대기 → 오른쪽으로 접혀 내려온 끝 → 접힌 안쪽 → 오른쪽 옆선
+        let hat = NSBezierPath()
+        hat.move(to: NSPoint(x: x0 - 13.2, y: ht + 0.4))
+        hat.quadCurve(to: NSPoint(x: x0 + 2.2, y: ht + 11.6), control: NSPoint(x: x0 - 9.6, y: ht + 9.4))
+        hat.quadCurve(to: NSPoint(x: tipX + 0.6, y: tipY + 1.2), control: NSPoint(x: x0 + 11.4, y: ht + 13.1))
+        hat.quadCurve(to: NSPoint(x: x0 + 7.2, y: ht + 7.2), control: NSPoint(x: x0 + 11.2, y: ht + 8.2))
+        hat.quadCurve(to: NSPoint(x: x0 + 13, y: ht + 0.4), control: NSPoint(x: x0 + 10.2, y: ht + 4.4))
+        hat.close()
+        santaHatColor.setFill()
+        hat.fill()
+
+        // 접힌 자리 그늘 + 왼쪽 옆선 빛
+        let fold = NSBezierPath()
+        fold.move(to: NSPoint(x: tipX - 0.4, y: tipY + 0.6))
+        fold.quadCurve(to: NSPoint(x: x0 + 7.2, y: ht + 7.2), control: NSPoint(x: x0 + 11.2, y: ht + 8.2))
+        fold.lineWidth = 1
+        fold.lineCapStyle = .round
+        santaHatDarkColor.setStroke()
+        fold.stroke()
+        let shine = NSBezierPath()
+        shine.move(to: NSPoint(x: x0 - 11, y: ht + 3.2))
+        shine.quadCurve(to: NSPoint(x: x0 + 0.4, y: ht + 10.6), control: NSPoint(x: x0 - 8.2, y: ht + 8.6))
+        shine.lineWidth = 0.9
+        shine.lineCapStyle = .round
+        NSColor(red: 1, green: 1, blue: 1, alpha: 0.22).setStroke()
+        shine.stroke()
+
+        drawFurBand(x0: x0, y: ht - 0.5, w: 30, h: 5)
+        drawPompom(x: tipX, y: tipY, r: 3.3)
+    }
+
+    // --- 세션 펫: 귀도리 ---
+    private let earmuffBandColor = NSColor(red: 204 / 255, green: 50 / 255, blue: 58 / 255, alpha: 1)
+
+    /// 빨간 머리띠 + 양옆 하얀 털 귀마개
+    private func drawEarmuffs(centerX: CGFloat, headTopY ht: CGFloat) {
+        let x0 = centerX + 0.5
+        let band = NSBezierPath()
+        band.move(to: NSPoint(x: x0 - 15.6, y: ht - 4.5))
+        band.quadCurve(to: NSPoint(x: x0 + 15.6, y: ht - 4.5), control: NSPoint(x: x0, y: ht + 10.2))
+        band.lineCapStyle = .round
+        NSColor(red: 96 / 255, green: 28 / 255, blue: 36 / 255, alpha: 0.35).setStroke()
+        band.lineWidth = 3
+        band.stroke()
+        earmuffBandColor.setStroke()
+        band.lineWidth = 2.2
+        band.stroke()
+        drawFluffBall(x: x0 - 17.2, y: ht - 5.6, r: 4.4)
+        drawFluffBall(x: x0 + 17.2, y: ht - 5.6, r: 4.4)
+    }
+
+    // --- 데스크톱 펫: 루돌프 ---
+    private let antlerColor     = NSColor(red: 190 / 255, green: 140 / 255, blue: 92 / 255, alpha: 1)
+    private let antlerEdgeColor = NSColor(red: 98 / 255, green: 64 / 255, blue: 38 / 255, alpha: 1)
+    /// 오른쪽 뿔 기준 (시작, 조절점, 끝) — x 는 얼굴 가운데(centerX+0.5), y 는 머리 꼭대기 기준. 왼쪽은 x 를 뒤집는다.
+    /// - 데스크톱 펫은 작업시간 뱃지가 늘 떠 있어서, 왼쪽 뿔이 뱃지 숫자(오른쪽 끝 centerX-14)를 안 가리게 세워 폭을 줄였다(가장 바깥 centerX-12.8).
+    /// - 뿌리(+0.5)는 눈(위 끝 -2.03)에 안 걸리는 높이다. 끝(11.0)은 걸을 때 창 위(64pt)에 안 닿는 높이다.
+    private let antlerStrokes: [(start: NSPoint, control: NSPoint, end: NSPoint)] = [
+        (NSPoint(x: 5.6, y: 0.5), NSPoint(x: 6.2, y: 6.7), NSPoint(x: 9.2, y: 11.0)),      // 줄기
+        (NSPoint(x: 6.4, y: 4.29), NSPoint(x: 9.4, y: 4.63), NSPoint(x: 11.4, y: 7.56)),   // 바깥 가지
+        (NSPoint(x: 8.0, y: 8.07), NSPoint(x: 7.2, y: 9.8), NSPoint(x: 5.6, y: 10.83)),    // 안쪽 가지
+    ]
+
+    private func drawAntlers(centerX: CGFloat, headTopY ht: CGFloat) {
+        let x0 = centerX + 0.5
+        for d in [CGFloat(-1), CGFloat(1)] {
+            let path = NSBezierPath()
+            for s in antlerStrokes {
+                path.move(to: NSPoint(x: x0 + d * s.start.x, y: ht + s.start.y))
+                path.quadCurve(to: NSPoint(x: x0 + d * s.end.x, y: ht + s.end.y),
+                               control: NSPoint(x: x0 + d * s.control.x, y: ht + s.control.y))
+            }
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            antlerEdgeColor.setStroke()
+            path.lineWidth = 3.8
+            path.stroke()
+            antlerColor.setStroke()
+            path.lineWidth = 2.3
+            path.stroke()
+        }
+    }
+
+    /// 빨간 코 둘레의 은은한 빛 (천천히 밝아졌다 어두워짐)
+    private func drawRudolphNoseGlow(centerX: CGFloat, bodyY: CGFloat) {
+        let c = NSPoint(x: centerX + 0.5, y: bodyY + 21.2)
+        let k = 0.55 + 0.45 * sin(CGFloat(animationFrame) * 0.18)
+        let glow = NSColor(red: 1.0, green: 92 / 255, blue: 80 / 255, alpha: 0.6 * k)
+        guard let gradient = NSGradient(starting: glow, ending: glow.withAlphaComponent(0)) else { return }
+        gradient.draw(fromCenter: c, radius: 1.4, toCenter: c, radius: 7.5, options: .drawsBeforeStartingLocation)
+    }
+
+    private func drawRudolphNose(centerX: CGFloat, bodyY: CGFloat) {
+        let nx = centerX + 0.5, ny = bodyY + 21.2
+        NSColor(red: 222 / 255, green: 42 / 255, blue: 44 / 255, alpha: 1).setFill()
+        fillDot(nx, ny, 2.7)
+        NSColor(red: 1, green: 1, blue: 1, alpha: 0.85).setFill()
+        fillDot(nx - 0.9, ny + 0.9, 0.8)
+    }
+
+    /// 방울 목걸이 끈 — 뒤쪽(위 절반)은 몸통 전에, 앞쪽(아래 절반)은 머리 장식 뒤에 그린다 (목도리와 같은 방식)
+    private func drawRudolphCollar(centerX: CGFloat, bodyY: CGFloat, back: Bool) {
+        let sy = scarfY(bodyY: bodyY)
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: back ? NSRect(x: 0, y: sy, width: bounds.width, height: bounds.height - sy)
+                                : NSRect(x: 0, y: 0, width: bounds.width, height: sy)).addClip()
+        let ribbon = NSBezierPath(ovalIn: NSRect(x: centerX - 20.3, y: sy - 2.7, width: 40.6, height: 5.4))
+        NSColor(red: 198 / 255, green: 40 / 255, blue: 52 / 255, alpha: 1).setFill()
+        ribbon.fill()
+        NSColor(white: 0, alpha: 0.18).setStroke()
+        ribbon.lineWidth = 0.7
+        ribbon.stroke()
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    /// 목걸이에 매달린 금색 방울 — 걸으면 크게, 서 있으면 살짝 흔들린다
+    private func drawBell(centerX: CGFloat, bodyY: CGFloat, swing: CGFloat) {
+        let bellColor = NSColor(red: 238 / 255, green: 188 / 255, blue: 66 / 255, alpha: 1)
+        let bellDark = NSColor(red: 172 / 255, green: 120 / 255, blue: 30 / 255, alpha: 1)
+        let brown = NSColor(red: 96 / 255, green: 62 / 255, blue: 18 / 255, alpha: 0.9)
+        NSGraphicsContext.saveGraphicsState()
+        let xf = NSAffineTransform()
+        xf.translateX(by: centerX + 0.5, yBy: bodyY + 10.6)
+        xf.rotate(byRadians: swing)
+        xf.concat()
+        bellDark.setFill()
+        fillDot(0, -0.5, 1.1)
+        let body = NSBezierPath(ovalIn: NSRect(x: -3.6, y: -4.3 - 3.6, width: 7.2, height: 7.2))
+        bellColor.setFill()
+        body.fill()
+        bellDark.setStroke()
+        body.lineWidth = 0.7
+        body.stroke()
+        let slot = NSBezierPath()
+        slot.move(to: NSPoint(x: -2, y: -5.5))
+        slot.line(to: NSPoint(x: 2, y: -5.5))
+        slot.lineWidth = 0.8
+        slot.lineCapStyle = .round
+        brown.setStroke()
+        slot.stroke()
+        brown.setFill()
+        fillDot(0, -6.6, 0.8)
+        // 반짝임 (기울인 작은 타원)
+        let shineXF = NSAffineTransform()
+        shineXF.translateX(by: -1.3, yBy: -3)
+        shineXF.rotate(byRadians: -0.6)
+        shineXF.concat()
+        NSColor(red: 1, green: 1, blue: 1, alpha: 0.8).setFill()
+        NSBezierPath(ovalIn: NSRect(x: -1, y: -0.65, width: 2, height: 1.3)).fill()
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    /// 결정 모양 눈송이 (루돌프용) — 가지 6개에 잔가지 2개씩
+    private func drawSnowCrystal(x: CGFloat, y: CGFloat, size: CGFloat, rotation: CGFloat, alpha: CGFloat) {
+        NSGraphicsContext.saveGraphicsState()
+        let xf = NSAffineTransform()
+        xf.translateX(by: x, yBy: y)
+        xf.rotate(byRadians: rotation)
+        xf.concat()
+        let arm = size / 2
+        let path = NSBezierPath()
+        for i in 0..<6 {
+            let a = CGFloat(i) * .pi / 3
+            let mid = NSPoint(x: cos(a) * arm * 0.55, y: sin(a) * arm * 0.55)
+            let twig = arm * 0.38
+            path.move(to: .zero)
+            path.line(to: NSPoint(x: cos(a) * arm, y: sin(a) * arm))
+            path.move(to: mid)
+            path.line(to: NSPoint(x: mid.x + cos(a + 0.8) * twig, y: mid.y + sin(a + 0.8) * twig))
+            path.move(to: mid)
+            path.line(to: NSPoint(x: mid.x + cos(a - 0.8) * twig, y: mid.y + sin(a - 0.8) * twig))
+        }
+        path.lineWidth = 0.75
+        path.lineCapStyle = .round
+        NSColor(red: 178 / 255, green: 202 / 255, blue: 238 / 255, alpha: alpha).setStroke()
+        path.stroke()
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    private func updateAndDrawSnow() {
+        let crystal = petMode == .desktop   // 루돌프에게는 결정 모양 눈이 내린다
+
+        // 새 눈송이 추가
+        if snowflakes.count < maxSnowflakes && animationFrame % 9 == 0 {
+            snowflakes.append(Petal(
+                x: CGFloat.random(in: -6...bounds.width + 6),
+                y: bounds.height + (crystal ? 6 : 5),
+                size: crystal ? CGFloat.random(in: 3.4...5.2) : CGFloat.random(in: 1.8...3.6),
+                speed: crystal ? CGFloat.random(in: 0.18...0.40) : CGFloat.random(in: 0.22...0.54),
+                swayPhase: CGFloat.random(in: 0...(2 * .pi)),
+                rotation: crystal ? CGFloat.random(in: 0...(2 * .pi)) : 0,
+                alpha: CGFloat.random(in: 0.6...1.0)
+            ))
+        }
+
+        var active: [Petal] = []
+        for var flake in snowflakes {
+            flake.y -= flake.speed
+            flake.x += sin(flake.swayPhase + flake.y * 0.05) * 0.45
+            if flake.y > -6 {
+                if crystal {
+                    flake.rotation += 0.02
+                    drawSnowCrystal(x: flake.x, y: flake.y, size: flake.size, rotation: flake.rotation, alpha: flake.alpha)
+                } else {
+                    // 순백이면 흰 창 위에서 안 보이고, 테두리를 두르면 비눗방울처럼 보여서 옅은 하늘색으로 칠한다
+                    NSColor(red: 0.84, green: 0.90, blue: 0.98, alpha: flake.alpha).setFill()
+                    NSBezierPath(ovalIn: NSRect(x: flake.x, y: flake.y, width: flake.size, height: flake.size)).fill()
+                }
+                active.append(flake)
+            }
+        }
+        snowflakes = active
     }
 
     // MARK: - Time Badge
@@ -1112,5 +1495,17 @@ class PetView: NSView {
             let y = topY + 8 + sin(angle) * radius - 1.5
             NSBezierPath(ovalIn: NSRect(x: x, y: y, width: 3, height: 3)).fill()
         }
+    }
+}
+
+// MARK: - NSBezierPath 2차 곡선
+
+private extension NSBezierPath {
+    /// 2차 베지어 곡선 — macOS 13 에는 NSBezierPath 2차 곡선이 없어서 같은 모양의 3차 곡선으로 바꿔 그린다
+    func quadCurve(to end: NSPoint, control c: NSPoint) {
+        let p0 = currentPoint
+        curve(to: end,
+              controlPoint1: NSPoint(x: p0.x + (c.x - p0.x) * 2 / 3, y: p0.y + (c.y - p0.y) * 2 / 3),
+              controlPoint2: NSPoint(x: end.x + (c.x - end.x) * 2 / 3, y: end.y + (c.y - end.y) * 2 / 3))
     }
 }

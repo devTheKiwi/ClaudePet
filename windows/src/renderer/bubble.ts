@@ -5,7 +5,7 @@ export {};
  * Speech bubble renderer — SpeechBubble.swift SpeechBubbleView.draw() 포팅
  */
 
-type PetSkin = 'basic' | 'spring' | 'summer' | 'autumn';
+type PetSkin = 'basic' | 'spring' | 'summer' | 'autumn' | 'winter';
 
 declare global {
   interface Window {
@@ -66,6 +66,10 @@ function draw(): void {
   } else if (currentSkin === 'autumn') {
     bgColor = 'rgb(255, 247, 230)';
     borderColor = 'rgb(232, 194, 130)';
+    tailColor = bgColor;
+  } else if (currentSkin === 'winter') {
+    bgColor = 'rgb(230, 237, 255)';
+    borderColor = 'rgb(180, 194, 238)';
     tailColor = bgColor;
   } else {
     bgColor = 'rgb(255, 255, 255)';

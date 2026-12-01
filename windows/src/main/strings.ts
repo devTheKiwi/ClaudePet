@@ -166,6 +166,39 @@ export const autumnMessages = isKorean
      'Crisp air — great coding weather~ 💻', 'Look at the leaves! Same color as me~ 🍂',
      'The sun sets so early now... 🌇', "They say it's reading season~ but I'm sleepy 📖"];
 
+export const winterMessages = isKorean
+  ? ['눈 온다~! ❄️', '루돌프 사슴 코는~ 🎵🦌', '목도리 꽁꽁 둘렀어 🧣',
+     '손 시려~ 핫팩 있어? 🧤', '이불 밖은 위험해... 🛏️', '붕어빵 먹고 싶다... 🐟',
+     '귤 까 먹으면서 코딩하자 🍊', '따끈한 코코아 한 잔 어때? ☕',
+     '눈사람 만들러 갈래? ⛄', '길 미끄러우니까 조심해! 🧊',
+     '호~ 입김이 하얗게 나와 💨', '감기 조심해! 따뜻하게 입어~ 🤧',
+     '군고구마 냄새 난다~ 🍠', '호빵 반 나눠 먹을래? 🥟',
+     '눈 위에 발자국 콕콕 👣', '크리스마스 트리 꾸미러 갈래? 🎄']
+  : ["It's snowing~! ❄️", 'Rudolph the red-nosed reindeer~ 🎵🦌', 'All bundled up in my scarf 🧣',
+     'My hands are freezing~ got a hand warmer? 🧤', 'Leaving the blanket is dangerous... 🛏️', 'Craving warm fish-shaped bread... 🐟',
+     'Tangerines + code = perfect winter 🍊', 'How about a cup of hot cocoa? ☕',
+     "Let's go make a snowman! ⛄", "Careful, it's icy out there! 🧊",
+     'Hoo~ I can see my breath 💨', "Don't catch a cold! Bundle up~ 🤧",
+     'I smell roasted sweet potatoes~ 🍠', 'Want half of my steamed bun? 🥟',
+     'Little footprints in the snow 👣', 'Want to decorate the Christmas tree? 🎄'];
+
+/** 겨울 에디션에서 펫 모습마다 따로 하는 말 — 데스크톱 펫은 루돌프, 세션 펫은 쓰고 있는 모자 */
+export function winterLookMessages(desktop: boolean, hat: 'santa' | 'earmuffs'): string[] {
+  if (desktop) {
+    return isKorean
+      ? ['내 코 반짝이는 거 봤어? ✨', '썰매 끌기 전에 커피 한 잔 ☕', '코가 빨간 건 추워서 그런 거야~']
+      : ['Did you see my nose glow? ✨', 'Coffee first, then the sleigh ☕', "My nose is red because it's cold~"];
+  }
+  if (hat === 'earmuffs') {
+    return isKorean
+      ? ['뭐라고? 귀도리 때문에 잘 안 들려~ 🙉', '이거 헤드폰 아니고 귀도리야! 🎧', '귀가 포근포근~ ☁️']
+      : ["What? Can't hear you with my earmuffs on~ 🙉", "These aren't headphones, they're earmuffs! 🎧", 'My ears are so cozy~ ☁️'];
+  }
+  return isKorean
+    ? ['산타 모자 잘 어울려? 🎅', '착한 코드 짜면 선물 받는대 🎁', '모자 방울이 자꾸 달랑달랑~']
+    : ['Does my Santa hat suit me? 🎅', 'Write nice code and you get presents 🎁', "My hat's pom-pom keeps bobbing~"];
+}
+
 export const springMessages = isKorean
   ? ['벚꽃이 예쁘다~ 🌸', '봄바람 살랑살랑~ 🍃', '꽃놀이 가고 싶다!',
      '새싹이 쏙 돋았어 🌱', '봄이라 그런가 나른해~', '꽃가루 조심해! 🤧']
@@ -226,11 +259,13 @@ export const skinBasic  = isKorean ? '기본' : 'Basic';
 export const skinSpring = isKorean ? '봄 에디션 🌸' : 'Spring 🌸';
 export const skinSummer = isKorean ? '여름 에디션 🍉' : 'Summer 🍉';
 export const skinAutumn = isKorean ? '가을 에디션 🍁' : 'Autumn 🍁';
-export const skinChanged = (skin: 'basic' | 'spring' | 'summer' | 'autumn'): string => {
+export const skinWinter = isKorean ? '겨울 에디션 ❄️' : 'Winter ❄️';
+export const skinChanged = (skin: 'basic' | 'spring' | 'summer' | 'autumn' | 'winter'): string => {
   switch (skin) {
     case 'spring': return isKorean ? '봄이 왔어! 🌸' : 'Spring is here! 🌸';
     case 'summer': return isKorean ? '여름이다! 물놀이 가자~ 🍉' : "Summer time! Let's splash~ 🍉";
     case 'autumn': return isKorean ? '가을이다! 단풍 보러 가자~ 🍁' : "Autumn is here! Let's see the leaves~ 🍁";
+    case 'winter': return isKorean ? '겨울이다! 눈사람 만들러 가자~ ❄️' : "Winter is here! Let's make a snowman~ ❄️";
     default:       return isKorean ? '기본 스킨으로 돌아왔어!' : 'Back to default skin!';
   }
 };

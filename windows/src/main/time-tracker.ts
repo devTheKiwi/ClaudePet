@@ -81,11 +81,11 @@ export class UserSettings {
     this.data = this.load();
   }
 
-  get skin(): 'basic' | 'spring' | 'summer' | 'autumn' {
+  get skin(): 'basic' | 'spring' | 'summer' | 'autumn' | 'winter' {
     const s = this.data.skin;
-    return (s === 'spring' || s === 'summer' || s === 'autumn') ? s : 'basic';
+    return (s === 'spring' || s === 'summer' || s === 'autumn' || s === 'winter') ? s : 'basic';
   }
-  set skin(v: 'basic' | 'spring' | 'summer' | 'autumn') {
+  set skin(v: 'basic' | 'spring' | 'summer' | 'autumn' | 'winter') {
     this.data.skin = v;
     this.save();
   }

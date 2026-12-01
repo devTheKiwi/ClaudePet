@@ -13,6 +13,7 @@ import { TimeTracker, UserSettings } from './time-tracker';
 import { UpdateChecker } from './update-checker';
 import { HookSetup } from './hook-setup';
 import * as S from './strings';
+import { WinterHat, nextWinterHat } from './winter-hat';
 
 interface PetSession {
   petWindow: PetWindow;
@@ -25,6 +26,7 @@ interface PetSession {
   creditedMinutes: number;   // 일별 작업시간에 이미 적립한 분 (세션별 독립 카운트)
   lastTool: string;
   petMode: 'code' | 'desktop';
+  winterHat: WinterHat;   // 겨울 에디션 세션 펫 모자 (데스크톱 펫은 루돌프라 안 씀)
 }
 
 const PALETTE_NAMES = ['🟠', '🔵', '🟢', '🟣', '🩷', '🩵'];
@@ -41,6 +43,7 @@ export class App {
   private lastMilestoneDate = '';
   private desktopWasRunning = false;
   private desktopStartTime: number | null = null;
+  private lastWinterHat: WinterHat = 'earmuffs';   // 바로 전에 준 겨울 모자 (처음 나오는 펫은 산타 모자)
 
   async start(): Promise<void> {
     this.tray = new TrayManager(this.updateChecker.currentVersion);
@@ -93,12 +96,21 @@ export class App {
   // Pet spawning
   // ======================================================================
 
+  /** 겨울 에디션 세션 펫 모자 — 지금 떠 있는 세션 펫(데스크톱 펫 제외) 중 덜 쓴 모자, 같으면 바로 전 모자의 반대 */
+  private pickWinterHat(): WinterHat {
+    const worn = Array.from(this.sessions.values()).filter((s) => s.petMode === 'code').map((s) => s.winterHat);
+    const hat = nextWinterHat(worn, this.lastWinterHat);
+    this.lastWinterHat = hat;
+    return hat;
+  }
+
   private spawnDefaultPet(): void {
     const display = screen.getPrimaryDisplay();
     const startX = display.workArea.x + display.workArea.width / 2 - 32;
 
     const petWindow = new PetWindow({ sessionId: 'default', colorIndex: 0, startX });
     const bubble = new BubbleWindow();
+    const winterHat = this.pickWinterHat();
 
     const session: PetSession = {
       petWindow,
@@ -111,6 +123,7 @@ export class App {
       creditedMinutes: 0,
       lastTool: '',
       petMode: 'code',
+      winterHat,
     };
     this.sessions.set('default', session);
 
@@ -120,6 +133,7 @@ export class App {
       petMode: 'code',
       skin: this.settings.skin,
       showTimer: this.settings.showTimer,
+      winterHat,
     });
 
     setTimeout(() => {
@@ -137,6 +151,7 @@ export class App {
 
     const petWindow = new PetWindow({ sessionId: info.sessionId, colorIndex });
     const bubble = new BubbleWindow();
+    const winterHat = this.pickWinterHat();
 
     const session: PetSession = {
       petWindow,
@@ -149,6 +164,7 @@ export class App {
       creditedMinutes: 0,
       lastTool: '',
       petMode: 'code',
+      winterHat,
     };
     this.sessions.set(info.sessionId, session);
 
@@ -158,6 +174,7 @@ export class App {
       petMode: 'code',
       skin: this.settings.skin,
       showTimer: this.settings.showTimer,
+      winterHat,
     });
 
     const dir = lastPathComponent(info.cwd);
@@ -317,6 +334,7 @@ export class App {
           creditedMinutes: 0,
           lastTool: '',
           petMode: 'desktop',
+          winterHat: 'santa',   // 겨울엔 루돌프라 쓰지 않는다 (모자 번갈아 세기에서도 빠짐)
         };
         this.sessions.set(desktopId, session);
         this.showSpeech(session, S.desktopHello);
@@ -449,6 +467,11 @@ export class App {
     if (this.settings.skin === 'summer') pool = pool.concat(S.summerMessages, S.summerMessages);
     if (this.settings.skin === 'autumn') pool = pool.concat(S.autumnMessages, S.autumnMessages);
     else if (this.settings.skin === 'spring') pool = pool.concat(S.springMessages, S.springMessages);
+    else if (this.settings.skin === 'winter') {
+      // 겨울 멘트 자주 + 펫 모습(루돌프·산타 모자·귀도리)마다 자기 말
+      const look = S.winterLookMessages(session.petMode === 'desktop', session.winterHat);
+      pool = pool.concat(S.winterMessages, S.winterMessages, look, look);
+    }
     this.showSpeech(session, pool[Math.floor(Math.random() * pool.length)]);
   }
 
@@ -624,7 +647,7 @@ export class App {
     }));
 
     const skinSubmenu = new Menu();
-    for (const [name, key] of [[S.skinBasic, 'basic'], [S.skinSpring, 'spring'], [S.skinSummer, 'summer'], [S.skinAutumn, 'autumn']] as const) {
+    for (const [name, key] of [[S.skinBasic, 'basic'], [S.skinSpring, 'spring'], [S.skinSummer, 'summer'], [S.skinAutumn, 'autumn'], [S.skinWinter, 'winter']] as const) {
       skinSubmenu.append(new MenuItem({
         label: name,
         type: 'radio',

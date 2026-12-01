@@ -18,7 +18,8 @@ export {};
 type PetState = 'idle' | 'walkingLeft' | 'walkingRight' | 'jumping' | 'happy' | 'excited';
 type ClaudeStatus = 'notRunning' | 'idle' | 'working' | 'waitingForPermission';
 type PetMode = 'code' | 'desktop';
-type PetSkin = 'basic' | 'spring' | 'summer' | 'autumn';
+type PetSkin = 'basic' | 'spring' | 'summer' | 'autumn' | 'winter';
+type WinterHat = 'santa' | 'earmuffs';   // 겨울 에디션 세션 펫 모자 (main/winter-hat.ts 와 같음)
 
 interface PetColor {
   body: string;
@@ -69,6 +70,7 @@ let state: PetState = 'idle';
 let claudeStatus: ClaudeStatus = 'notRunning';
 let petMode: PetMode = 'code';
 let skin: PetSkin = 'basic';
+let winterHat: WinterHat = 'santa';
 let workingSeconds = 0;
 let showTimer = true;
 let animationFrame = 0;
@@ -84,6 +86,10 @@ const MAX_BUBBLES = 8;
 // 가을 에디션 파티클 (떨어지는 낙엽)
 const leaves: Petal[] = [];
 const MAX_LEAVES = 8;
+
+// 겨울 에디션 파티클 (내리는 눈)
+const snowflakes: Petal[] = [];
+const MAX_SNOWFLAKES = 8;
 
 // 행동 타이머
 let behaviorTimeoutId: number | null = null;
@@ -111,6 +117,7 @@ interface PetStateUpdate {
   claudeStatus?: ClaudeStatus;
   petMode?: PetMode;
   skin?: PetSkin;
+  winterHat?: WinterHat;
   workingSeconds?: number;
   showTimer?: boolean;
 }
@@ -124,6 +131,7 @@ if (window.petBridge) {
     if (data.claudeStatus !== undefined) claudeStatus = data.claudeStatus;
     if (data.petMode !== undefined) petMode = data.petMode;
     if (data.skin !== undefined) skin = data.skin;
+    if (data.winterHat !== undefined) winterHat = data.winterHat;
     if (data.workingSeconds !== undefined) workingSeconds = data.workingSeconds;
     if (data.showTimer !== undefined) showTimer = data.showTimer;
   });
@@ -321,9 +329,14 @@ function draw(): void {
     drawSummerTubeBack(centerX, bodyY);
   }
 
-  // === 가을: 목도리 뒤쪽 (목 뒤로) ===
+  // === 가을·겨울: 목도리 뒤쪽 (목 뒤로). 겨울 데스크톱 펫(루돌프)은 방울 목걸이 뒤쪽 ===
   if (skin === 'autumn') {
-    drawAutumnScarfBack(centerX, bodyY);
+    drawScarfBack(centerX, bodyY, AUTUMN_SCARF_STRIPES);
+  }
+  const isRudolph = skin === 'winter' && petMode === 'desktop';
+  if (skin === 'winter') {
+    if (isRudolph) drawRudolphCollar(centerX, bodyY, true);
+    else drawScarfBack(centerX, bodyY, WINTER_SCARF_STRIPES);
   }
 
   // === 몸통 ===
@@ -339,6 +352,9 @@ function draw(): void {
   const headX = centerX - headWidth / 2;
   const headY = bodyY + bodyHeight - 14;
   fillRoundRect(headX, headY, headWidth, headHeight, 11);
+
+  // === 겨울 루돌프: 코 빛 (눈보다 먼저 깔아야 눈 흰자가 빛에 안 덮인다) ===
+  if (isRudolph) drawRudolphNoseGlow(centerX, bodyY);
 
   // === 눈 ===
   const eyeY = bodyY + bodyHeight - 6;
@@ -359,8 +375,12 @@ function draw(): void {
   fillEllipse(leftEyeX + 2 + pupilDx, eyeY + 2.5, 3.5, 3.5);
   fillEllipse(rightEyeX + 2 + pupilDx, eyeY + 2.5, 3.5, 3.5);
 
-  // === Desktop 모드: 동그란 뿔테 ===
-  if (petMode === 'desktop') {
+  // === 겨울: 루돌프 빨간 코 / 세션 펫 볼터치 ===
+  if (isRudolph) drawRudolphNose(centerX, bodyY);
+  else if (skin === 'winter') drawWinterCheeks(centerX, bodyY);
+
+  // === Desktop 모드: 동그란 뿔테 (겨울엔 루돌프라 안경을 벗는다) ===
+  if (petMode === 'desktop' && !isRudolph) {
     drawGlasses(centerX, leftEyeX, rightEyeX, eyeY);
   }
 
@@ -383,6 +403,11 @@ function draw(): void {
   if (skin === 'autumn') {
     drawAutumnAccessory(centerX, bodyY, headY + headHeight);
     updateAndDrawLeaves();
+  }
+  // === 겨울 스킨 악세서리 ===
+  if (skin === 'winter') {
+    drawWinterAccessory(centerX, bodyY, headY + headHeight);
+    updateAndDrawSnow();
   }
 
   // === Desktop 모드: 커피잔 (맨 앞 — 스킨 장식 다음에 그려야 목도리·튜브에 안 가려진다) ===
@@ -752,10 +777,8 @@ function updateAndDrawBubbles(): void {
 const MAPLE = 'rgb(192, 67, 42)';
 const MAPLE_DARK = 'rgb(140, 44, 28)';
 const LEAF_STEM = 'rgb(120, 78, 44)';
-const SCARF_A = 'rgb(178, 62, 44)';
-const SCARF_B = 'rgb(222, 198, 158)';
+const AUTUMN_SCARF_STRIPES = ['rgb(178, 62, 44)', 'rgb(222, 198, 158)'];   // 러스트 · 크림
 const LEAF_COLORS = ['rgb(192,67,42)', 'rgb(214,120,44)', 'rgb(224,180,62)', 'rgb(150,96,50)'];
-const AUTUMN_SCARF_DY = 13;
 
 /** 단풍잎 한 장. 골 반경을 얕게(0.55~) 두고 같은 색 stroke 를 덧대야
  *  96x64 크기에서 뾰족한 별이 아니라 잎으로 읽힌다. */
@@ -807,76 +830,8 @@ function drawMapleLeaf(cx: number, cy: number, s: number, tilt: number): void {
   ctx.restore();
 }
 
-// 목이 없는 체형이라 얼굴이 아니라 머리 아래 어깨선에 걸쳐야 '두른' 것으로 읽힌다
-function autumnScarfY(bodyY: number): number { return bodyY + AUTUMN_SCARF_DY; }
-
-/** 줄무늬 목도리 한 장 (호출 측 클립으로 앞/뒤 절반만 보이게) */
-function drawAutumnScarfBand(centerX: number, bodyY: number): void {
-  const sy = autumnScarfY(bodyY);
-  const outerW = 40, outerH = 11;
-  const panels = 9, pw = outerW / panels;
-
-  // 세로 패널로 니트 줄무늬 (파라솔 캐노피와 같은 트릭)
-  for (let i = 0; i < panels; i++) {
-    ctx.save();
-    const sx = centerX - outerW / 2 + i * pw;
-    ctx.beginPath();
-    ctx.rect(sx, sy - outerH, pw + 0.5, outerH * 2);
-    ctx.clip();
-    ctx.fillStyle = i % 2 === 0 ? SCARF_A : SCARF_B;
-    ctx.beginPath();
-    ctx.ellipse(centerX, sy, outerW / 2, outerH / 2, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.14)';
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  ctx.ellipse(centerX, sy, outerW / 2, outerH / 2, 0, 0, Math.PI * 2);
-  ctx.stroke();
-}
-
-/** 목도리 뒤쪽(위 절반) — 몸통 그리기 전에 호출 */
-function drawAutumnScarfBack(centerX: number, bodyY: number): void {
-  const sy = autumnScarfY(bodyY);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, sy, W, H - sy);
-  ctx.clip();
-  drawAutumnScarfBand(centerX, bodyY);
-  ctx.restore();
-}
-
 function drawAutumnAccessory(centerX: number, bodyY: number, headTopY: number): void {
-  // 목도리 앞쪽(아래 절반) — 머리 그린 뒤라 '두른' 느낌
-  const sy = autumnScarfY(bodyY);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, 0, W, sy);
-  ctx.clip();
-  drawAutumnScarfBand(centerX, bodyY);
-  ctx.restore();
-
-  // 늘어진 꼬리 (걸음에 맞춰 흔들림)
-  const sway = Math.sin(animationFrame * 0.16) * 1.6;
-  const tw = 6.5, tlen = 10;
-  ctx.save();
-  ctx.translate(centerX + 10 + sway * 0.4, sy - 1);
-  ctx.rotate(sway * 0.045);
-  for (let i = 0; i < 4; i++) {
-    ctx.fillStyle = i % 2 === 0 ? SCARF_A : SCARF_B;
-    fillRoundRect(-tw / 2, -(i + 1) * (tlen / 4), tw, tlen / 4 + 0.4, 1.2);
-  }
-  ctx.strokeStyle = SCARF_B;
-  ctx.lineWidth = 1;
-  ctx.lineCap = 'round';
-  for (let f = -1; f <= 1; f++) {
-    ctx.beginPath();
-    ctx.moveTo(f * 2.2, -tlen);
-    ctx.lineTo(f * 2.2 + sway * 0.25, -tlen - 3);
-    ctx.stroke();
-  }
-  ctx.restore();
+  drawScarfFront(centerX, bodyY, AUTUMN_SCARF_STRIPES);
 
   // 단풍잎 (머리 위로 띄움)
   const tilt = Math.sin(animationFrame * 0.09) * 0.10 - 0.30;
@@ -928,6 +883,367 @@ function updateAndDrawLeaves(): void {
     ctx.stroke();
     ctx.restore();
     ctx.globalAlpha = 1;
+  }
+}
+
+// ===== Scarf (가을·겨울 공용, PetWindow.swift Scarf 1:1 포팅) =====
+// 목도리는 가을·겨울이 같이 두르는 몸통 레이어다. 모양은 같고 줄무늬 색만 스킨마다 다르다.
+
+// 목이 없는 체형이라 얼굴이 아니라 머리 아래 어깨선에 걸쳐야 '두른' 것으로 읽힌다
+function scarfY(bodyY: number): number { return bodyY + 13; }
+
+/** 줄무늬 목도리 한 장 (호출 측 클립으로 앞/뒤 절반만 보이게). 줄무늬는 stripes 를 차례로 돈다. */
+function drawScarfBand(centerX: number, bodyY: number, stripes: string[]): void {
+  const sy = scarfY(bodyY);
+  const outerW = 40, outerH = 11;
+  const panels = 9, pw = outerW / panels;
+
+  // 세로 패널로 니트 줄무늬 (파라솔 캐노피와 같은 트릭)
+  for (let i = 0; i < panels; i++) {
+    ctx.save();
+    const sx = centerX - outerW / 2 + i * pw;
+    ctx.beginPath();
+    ctx.rect(sx, sy - outerH, pw + 0.5, outerH * 2);
+    ctx.clip();
+    ctx.fillStyle = stripes[i % stripes.length];
+    ctx.beginPath();
+    ctx.ellipse(centerX, sy, outerW / 2, outerH / 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.14)';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.ellipse(centerX, sy, outerW / 2, outerH / 2, 0, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+/** 목도리 뒤쪽(위 절반) — 몸통 그리기 전에 호출 */
+function drawScarfBack(centerX: number, bodyY: number, stripes: string[]): void {
+  const sy = scarfY(bodyY);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, sy, W, H - sy);
+  ctx.clip();
+  drawScarfBand(centerX, bodyY, stripes);
+  ctx.restore();
+}
+
+/** 목도리 앞쪽(아래 절반) + 늘어진 꼬리 — 머리 그린 뒤에 호출해야 '두른' 느낌. 술은 두 번째 색. */
+function drawScarfFront(centerX: number, bodyY: number, stripes: string[]): void {
+  const sy = scarfY(bodyY);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, W, sy);
+  ctx.clip();
+  drawScarfBand(centerX, bodyY, stripes);
+  ctx.restore();
+
+  // 늘어진 꼬리 (걸음에 맞춰 흔들림)
+  const sway = Math.sin(animationFrame * 0.16) * 1.6;
+  const tw = 6.5, tlen = 10;
+  ctx.save();
+  ctx.translate(centerX + 10 + sway * 0.4, sy - 1);
+  ctx.rotate(sway * 0.045);
+  for (let i = 0; i < 4; i++) {
+    ctx.fillStyle = stripes[i % stripes.length];
+    fillRoundRect(-tw / 2, -(i + 1) * (tlen / 4), tw, tlen / 4 + 0.4, 1.2);
+  }
+  ctx.strokeStyle = stripes[1];
+  ctx.lineWidth = 1;
+  ctx.lineCap = 'round';
+  for (let f = -1; f <= 1; f++) {
+    ctx.beginPath();
+    ctx.moveTo(f * 2.2, -tlen);
+    ctx.lineTo(f * 2.2 + sway * 0.25, -tlen - 3);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ===== Winter Skin (PetWindow.swift Winter Skin 1:1 포팅) =====
+// 세션 펫은 세모 산타 모자와 귀도리를 번갈아 쓰고(winterHat) 레드·크림·그린 목도리를 두른다.
+// 데스크톱 펫은 루돌프 — 뿔·빛나는 빨간 코·방울 목걸이, 안경은 벗고 커피만 든다. 파티클은 눈.
+// 모양과 값은 겨울 에디션 최종 시안 보드에서 사용자가 고른 그대로다.
+
+// 레드·그린만 두르면 실제 크기에서 몸통색(주황·분홍·초록)에 묻혀 어두운 띠로 보여, 사이사이 크림을 넣는다
+const WINTER_SCARF_STRIPES = ['rgb(198, 52, 48)', 'rgb(240, 236, 228)', 'rgb(58, 130, 82)', 'rgb(240, 236, 228)'];
+
+function drawWinterAccessory(centerX: number, bodyY: number, headTopY: number): void {
+  const walking = state === 'walkingLeft' || state === 'walkingRight';
+  const f = animationFrame;
+  if (petMode === 'desktop') {
+    drawAntlers(centerX, headTopY);
+    drawRudolphCollar(centerX, bodyY, false);
+    drawBell(centerX, bodyY, walking ? Math.sin(f * 0.6) * 0.32 : Math.sin(f * 0.16) * 0.1);
+  } else {
+    if (winterHat === 'earmuffs') drawEarmuffs(centerX, headTopY);
+    else drawSantaHat(centerX, headTopY, walking ? Math.sin(f * 0.6) * 1.4 : Math.sin(f * 0.16) * 1.6 * 0.6);
+    drawScarfFront(centerX, bodyY, WINTER_SCARF_STRIPES);
+  }
+}
+
+function fillDot(x: number, y: number, r: number): void {
+  ctx.beginPath();
+  ctx.arc(x, y, Math.max(0.01, r), 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** 세션 펫 볼터치 (눈 바깥 아래) */
+function drawWinterCheeks(centerX: number, bodyY: number): void {
+  ctx.fillStyle = 'rgba(255, 112, 132, 0.42)';
+  for (const cx of [centerX - 10.4, centerX + 11.4]) {
+    ctx.beginPath();
+    ctx.ellipse(cx, bodyY + 21.4, 2.7, 1.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// --- 털 (산타 모자 챙·방울, 귀도리) ---
+const FUR = 'rgb(251, 251, 249)';
+const FUR_EDGE = 'rgba(128, 142, 168, 0.45)';   // 흰 창 위에서도 털 뭉치 윤곽이 보이게, 한 겹 크게 깔아 테두리로 쓴다
+
+/** 털 띠: 둥근 띠 + 위아래로 살짝 엇갈린 털 뭉치 6개. grow 만큼 키워 그리면 테두리가 된다. */
+function furBandShape(x0: number, y: number, w: number, h: number, grow: number): void {
+  const n = 6, step = (w - h) / (n - 1);
+  fillRoundRect(x0 - w / 2 - grow, y - h / 2 - grow, w + grow * 2, h + grow * 2, h / 2 + grow);
+  for (let i = 0; i < n; i++) fillDot(x0 - w / 2 + h / 2 + i * step, y + (i % 2 ? 0.45 : -0.35), h * 0.56 + grow);
+}
+
+function drawFurBand(x0: number, y: number, w: number, h: number): void {
+  ctx.fillStyle = FUR_EDGE; furBandShape(x0, y, w, h, 0.6);
+  ctx.fillStyle = FUR; furBandShape(x0, y, w, h, 0);
+}
+
+function drawPompom(x: number, y: number, r: number): void {
+  ctx.fillStyle = FUR_EDGE; fillDot(x, y, r + 0.6);
+  ctx.fillStyle = FUR; fillDot(x, y, r);
+  ctx.fillStyle = 'rgba(176, 192, 216, 0.35)'; fillDot(x + r * 0.28, y - r * 0.3, r * 0.55);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.95)'; fillDot(x - r * 0.32, y + r * 0.34, r * 0.3);
+}
+
+/** 복슬복슬한 털 뭉치 (가운데 원 + 가장자리 작은 원 9개) */
+function drawFluffBall(x: number, y: number, r: number): void {
+  const n = 9;
+  const ring = (grow: number) => {
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2;
+      fillDot(x + Math.cos(a) * r * 0.92, y + Math.sin(a) * r * 0.92, r * 0.36 + grow);
+    }
+  };
+  ctx.fillStyle = FUR_EDGE; fillDot(x, y, r + 0.6); ring(0.6);
+  ctx.fillStyle = FUR; fillDot(x, y, r); ring(0);
+  ctx.fillStyle = 'rgba(176, 192, 216, 0.30)'; fillDot(x + r * 0.22, y - r * 0.28, r * 0.62);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.95)'; fillDot(x - r * 0.3, y + r * 0.32, r * 0.26);
+}
+
+// --- 세션 펫: 산타 모자 ---
+const SANTA_HAT = 'rgb(208, 40, 50)';
+const SANTA_HAT_DARK = 'rgb(146, 22, 34)';
+
+/** 끝이 옆으로 접힌 세모 산타 모자. s 는 걸음·숨쉬기 흔들림 — 끝의 털 방울이 달랑인다. */
+function drawSantaHat(centerX: number, ht: number, s: number): void {
+  const x0 = centerX + 0.5;
+  const tipX = x0 + 15.2 + s * 0.6, tipY = ht + 3.4 + s * 0.2;
+
+  // 원뿔: 왼쪽 옆선 → 접힌 꼭대기 → 오른쪽으로 접혀 내려온 끝 → 접힌 안쪽 → 오른쪽 옆선
+  ctx.beginPath();
+  ctx.moveTo(x0 - 13.2, ht + 0.4);
+  ctx.quadraticCurveTo(x0 - 9.6, ht + 9.4, x0 + 2.2, ht + 11.6);
+  ctx.quadraticCurveTo(x0 + 11.4, ht + 13.1, tipX + 0.6, tipY + 1.2);
+  ctx.quadraticCurveTo(x0 + 11.2, ht + 8.2, x0 + 7.2, ht + 7.2);
+  ctx.quadraticCurveTo(x0 + 10.2, ht + 4.4, x0 + 13, ht + 0.4);
+  ctx.closePath();
+  ctx.fillStyle = SANTA_HAT;
+  ctx.fill();
+
+  // 접힌 자리 그늘 + 왼쪽 옆선 빛
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = SANTA_HAT_DARK;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(tipX - 0.4, tipY + 0.6);
+  ctx.quadraticCurveTo(x0 + 11.2, ht + 8.2, x0 + 7.2, ht + 7.2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(x0 - 11, ht + 3.2);
+  ctx.quadraticCurveTo(x0 - 8.2, ht + 8.6, x0 + 0.4, ht + 10.6);
+  ctx.stroke();
+
+  drawFurBand(x0, ht - 0.5, 30, 5);
+  drawPompom(tipX, tipY, 3.3);
+}
+
+// --- 세션 펫: 귀도리 ---
+/** 빨간 머리띠 + 양옆 하얀 털 귀마개 */
+function drawEarmuffs(centerX: number, ht: number): void {
+  const x0 = centerX + 0.5;
+  ctx.lineCap = 'round';
+  for (const [color, width] of [['rgba(96, 28, 36, 0.35)', 3], ['rgb(204, 50, 58)', 2.2]] as [string, number][]) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(x0 - 15.6, ht - 4.5);
+    ctx.quadraticCurveTo(x0, ht + 10.2, x0 + 15.6, ht - 4.5);
+    ctx.stroke();
+  }
+  drawFluffBall(x0 - 17.2, ht - 5.6, 4.4);
+  drawFluffBall(x0 + 17.2, ht - 5.6, 4.4);
+}
+
+// --- 데스크톱 펫: 루돌프 ---
+const ANTLER = 'rgb(190, 140, 92)';
+const ANTLER_EDGE = 'rgb(98, 64, 38)';
+// 오른쪽 뿔 기준 [시작x, 시작y, 조절x, 조절y, 끝x, 끝y] — x 는 얼굴 가운데(centerX+0.5), y 는 머리 꼭대기 기준. 왼쪽은 x 를 뒤집는다.
+// - 데스크톱 펫은 작업시간 뱃지가 늘 떠 있어서, 왼쪽 뿔이 뱃지 숫자(오른쪽 끝 centerX-14)를 안 가리게 세워 폭을 줄였다(가장 바깥 centerX-12.8).
+// - 뿌리(+0.5)는 눈(위 끝 -2.03)에 안 걸리는 높이다. 끝(11.0)은 걸을 때 창 위(64pt)에 안 닿는 높이다.
+const ANTLER_STROKES: number[][] = [
+  [5.6, 0.5, 6.2, 6.7, 9.2, 11.0],      // 줄기
+  [6.4, 4.29, 9.4, 4.63, 11.4, 7.56],   // 바깥 가지
+  [8.0, 8.07, 7.2, 9.8, 5.6, 10.83],    // 안쪽 가지
+];
+
+function drawAntlers(centerX: number, ht: number): void {
+  const x0 = centerX + 0.5;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const d of [-1, 1]) {
+    for (const [color, width] of [[ANTLER_EDGE, 3.8], [ANTLER, 2.3]] as [string, number][]) {
+      ctx.beginPath();
+      for (const q of ANTLER_STROKES) {
+        ctx.moveTo(x0 + d * q[0], ht + q[1]);
+        ctx.quadraticCurveTo(x0 + d * q[2], ht + q[3], x0 + d * q[4], ht + q[5]);
+      }
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+  }
+}
+
+/** 빨간 코 둘레의 은은한 빛 (천천히 밝아졌다 어두워짐) */
+function drawRudolphNoseGlow(centerX: number, bodyY: number): void {
+  const nx = centerX + 0.5, ny = bodyY + 21.2;
+  const k = 0.55 + 0.45 * Math.sin(animationFrame * 0.18);
+  const g = ctx.createRadialGradient(nx, ny, 1.4, nx, ny, 7.5);
+  g.addColorStop(0, `rgba(255, 92, 80, ${(0.6 * k).toFixed(3)})`);
+  g.addColorStop(1, 'rgba(255, 92, 80, 0)');
+  ctx.fillStyle = g;
+  fillDot(nx, ny, 7.5);
+}
+
+function drawRudolphNose(centerX: number, bodyY: number): void {
+  const nx = centerX + 0.5, ny = bodyY + 21.2;
+  ctx.fillStyle = 'rgb(222, 42, 44)';
+  fillDot(nx, ny, 2.7);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+  fillDot(nx - 0.9, ny + 0.9, 0.8);
+}
+
+/** 방울 목걸이 끈 — 뒤쪽(위 절반)은 몸통 전에, 앞쪽(아래 절반)은 머리 장식 뒤에 그린다 (목도리와 같은 방식) */
+function drawRudolphCollar(centerX: number, bodyY: number, back: boolean): void {
+  const sy = scarfY(bodyY);
+  ctx.save();
+  ctx.beginPath();
+  if (back) ctx.rect(0, sy, W, H - sy);
+  else ctx.rect(0, 0, W, sy);
+  ctx.clip();
+  ctx.beginPath();
+  ctx.ellipse(centerX, sy, 20.3, 2.7, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgb(198, 40, 52)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.18)';
+  ctx.lineWidth = 0.7;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** 목걸이에 매달린 금색 방울 — 걸으면 크게, 서 있으면 살짝 흔들린다 */
+function drawBell(centerX: number, bodyY: number, swing: number): void {
+  const BELL = 'rgb(238, 188, 66)', BELL_DARK = 'rgb(172, 120, 30)', BROWN = 'rgba(96, 62, 18, 0.9)';
+  ctx.save();
+  ctx.translate(centerX + 0.5, bodyY + 10.6);
+  ctx.rotate(swing);
+  ctx.fillStyle = BELL_DARK;
+  fillDot(0, -0.5, 1.1);
+  ctx.fillStyle = BELL;
+  fillDot(0, -4.3, 3.6);
+  ctx.strokeStyle = BELL_DARK;
+  ctx.lineWidth = 0.7;
+  ctx.stroke();
+  ctx.strokeStyle = BROWN;
+  ctx.lineWidth = 0.8;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-2, -5.5);
+  ctx.lineTo(2, -5.5);
+  ctx.stroke();
+  ctx.fillStyle = BROWN;
+  fillDot(0, -6.6, 0.8);
+  // 반짝임 (기울인 작은 타원)
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+  ctx.beginPath();
+  ctx.ellipse(-1.3, -3, 1, 0.65, -0.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** 결정 모양 눈송이 (루돌프용) — 가지 6개에 잔가지 2개씩 */
+function drawSnowCrystal(x: number, y: number, size: number, rotation: number, alpha: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rotation);
+  const arm = size / 2, twig = arm * 0.38;
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3;
+    const mx = Math.cos(a) * arm * 0.55, my = Math.sin(a) * arm * 0.55;
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(a) * arm, Math.sin(a) * arm);
+    ctx.moveTo(mx, my);
+    ctx.lineTo(mx + Math.cos(a + 0.8) * twig, my + Math.sin(a + 0.8) * twig);
+    ctx.moveTo(mx, my);
+    ctx.lineTo(mx + Math.cos(a - 0.8) * twig, my + Math.sin(a - 0.8) * twig);
+  }
+  ctx.strokeStyle = `rgba(178, 202, 238, ${alpha})`;
+  ctx.lineWidth = 0.75;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.restore();
+}
+
+function updateAndDrawSnow(): void {
+  const crystal = petMode === 'desktop';   // 루돌프에게는 결정 모양 눈이 내린다
+
+  // 새 눈송이 추가
+  if (snowflakes.length < MAX_SNOWFLAKES && animationFrame % 9 === 0) {
+    snowflakes.push({
+      x: -6 + Math.random() * (W + 12),
+      y: H + (crystal ? 6 : 5),
+      size: crystal ? 3.4 + Math.random() * 1.8 : 1.8 + Math.random() * 1.8,
+      speed: crystal ? 0.18 + Math.random() * 0.22 : 0.22 + Math.random() * 0.32,
+      swayPhase: Math.random() * 2 * Math.PI,
+      rotation: crystal ? Math.random() * 2 * Math.PI : 0,
+      alpha: 0.6 + Math.random() * 0.4,
+    });
+  }
+
+  for (let i = snowflakes.length - 1; i >= 0; i--) {
+    const flake = snowflakes[i];
+    flake.y -= flake.speed;
+    flake.x += Math.sin(flake.swayPhase + flake.y * 0.05) * 0.45;
+    if (flake.y <= -6) { snowflakes.splice(i, 1); continue; }
+
+    if (crystal) {
+      flake.rotation += 0.02;
+      drawSnowCrystal(flake.x, flake.y, flake.size, flake.rotation, flake.alpha);
+    } else {
+      // 순백이면 흰 창 위에서 안 보이고, 테두리를 두르면 비눗방울처럼 보여서 옅은 하늘색으로 칠한다
+      ctx.fillStyle = `rgba(214, 230, 250, ${flake.alpha})`;
+      fillEllipse(flake.x, flake.y, flake.size, flake.size);
+    }
   }
 }
 

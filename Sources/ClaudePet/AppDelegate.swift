@@ -21,6 +21,7 @@ struct RestingPet {
     let sessionStart: Date
     let workingSeconds: Int
     let creditedMinutes: Int
+    let winterHat: WinterHat   // 다시 나와도 같은 겨울 모자를 쓴다
 }
 
 // MARK: - Time Tracker
@@ -76,6 +77,7 @@ class TimeTracker {
 class AppDelegate: NSObject, NSApplicationDelegate {
     var sessions: [String: PetSession] = [:]
     var restingPets: [String: RestingPet] = [:]   // 상태 파일이 없어지면(세션 끝) 잊는다
+    var lastWinterHat: WinterHat = .earmuffs      // 바로 전에 준 겨울 모자 (처음 나오는 펫은 산타 모자)
     var claudeMonitor: ClaudeMonitor!
     var statusItem: NSStatusItem!
     var randomSpeechTimer: Timer?
@@ -150,6 +152,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         let petWindow = PetWindow(sessionId: "default", color: color, startX: startX)
         let speechBubble = SpeechBubbleWindow()
+        petWindow.petView.winterHat = nextWinterHat()
         petWindow.orderFront(nil)
 
         setupClickHandlers(for: "default", petWindow: petWindow)
@@ -324,6 +327,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             case .spring: displayName = L10n.skinSpring
             case .summer: displayName = L10n.skinSummer
             case .autumn: displayName = L10n.skinAutumn
+            case .winter: displayName = L10n.skinWinter
             }
             let item = NSMenuItem(title: displayName, action: #selector(changeSkin(_:)), keyEquivalent: "")
             item.target = self
@@ -609,7 +613,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 let bubbleWin = session.speechBubble
                 // 쉬느라 숨는 거면 다시 나올 때 색·작업시간을 이어 쓴다 (세션이 끝난 거면 바로 아래에서 잊는다)
                 restingPets[id] = RestingPet(colorIndex: session.colorIndex, sessionStart: session.sessionStart,
-                                             workingSeconds: session.workingSeconds, creditedMinutes: session.creditedMinutes)
+                                             workingSeconds: session.workingSeconds, creditedMinutes: session.creditedMinutes,
+                                             winterHat: session.petWindow.petView.winterHat)
                 sessions.removeValue(forKey: id)
                 // 인사 말풍선을 잠깐 보인 뒤 땅속으로 들어가고, 다 들어가면 창을 닫는다.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
@@ -794,6 +799,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Spawn / Remove
 
+    /// 겨울 에디션 세션 펫 모자 — 지금 떠 있는 세션 펫(데스크톱 펫 제외) 중 덜 쓴 모자, 같으면 바로 전 모자의 반대
+    private func nextWinterHat() -> WinterHat {
+        let worn = sessions.values.filter { $0.petWindow.petView.petMode == .code }.map { $0.petWindow.petView.winterHat }
+        let hat = WinterHat.next(worn: worn, last: lastWinterHat)
+        lastWinterHat = hat
+        return hat
+    }
+
     private func spawnPet(for info: SessionInfo) {
         // 쉬느라 숨었던 감자면 원래 색을 다시 쓴다 (그새 다른 감자가 그 색을 쓰고 있으면 새로 고른다).
         // 새로 고를 땐 사용 중인 색, 되도록 숨은 감자 색도 빼고 랜덤
@@ -823,6 +836,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let petWindow = PetWindow(sessionId: info.sessionId, color: color, startX: birthX)
         let speechBubble = SpeechBubbleWindow()
+        petWindow.petView.winterHat = resting?.winterHat ?? nextWinterHat()
 
         petWindow.orderFront(nil)
         petWindow.petView.playEnter()  // 싹이 돋고 감자가 솟아오르기
@@ -1047,6 +1061,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         case .summer: pool += L10n.summerMessages + L10n.summerMessages   // 여름 멘트 자주
         case .spring: pool += L10n.springMessages + L10n.springMessages   // 봄 멘트 자주
         case .autumn: pool += L10n.autumnMessages + L10n.autumnMessages   // 가을 멘트 자주
+        case .winter:   // 겨울 멘트 자주 + 펫 모습(루돌프·산타 모자·귀도리)마다 자기 말
+            let view = session.petWindow.petView
+            let look = L10n.winterLookMessages(desktop: view.petMode == .desktop, hat: view.winterHat)
+            pool += L10n.winterMessages + L10n.winterMessages + look + look
         case .basic: break
         }
         if let message = pool.randomElement() {
