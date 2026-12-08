@@ -797,6 +797,26 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    // MARK: - 태어나는 자리
+
+    /// 방금 전에 먼저 태어난 감자 수. 메인 감자가 보이는 동안 여러 세션이 연달아 생기면(예: 쉬느라 숨었던 감자가
+    /// 한꺼번에 돌아올 때) 모두 메인 감자 옆 같은 자리에 겹쳐 올라와 한 마리로 보였다.
+    /// 그래서 한 칸씩 벌려 세운다. 메인 감자가 없을 때(앱을 막 켠 첫 확인 등)는 원래 무작위 자리라 해당 없다.
+    private var birthBurst = 0
+    private var lastBirthAt = Date.distantPast
+    /// 등장 장면(1.4초)과 숨 고르기(0.8초) 동안은 태어난 자리에 서 있으므로, 그보다 조금 긴 시간 안에 태어나면 '연달아'로 본다.
+    static let birthBurstWindow: TimeInterval = 2.5
+    static let birthSpacing: CGFloat = 72   // 모여 있기 줄 간격과 같다
+
+    /// 새 감자가 태어날 x. 첫 감자(burst 0)는 메인 감자에서 가운데 쪽으로 56pt, 그다음부터 같은 방향으로 한 칸씩.
+    /// 화면 끝에 닿으면 첫 자리부터 다시 채운다. minX...maxX 는 창 왼쪽 끝이 놓일 수 있는 범위.
+    static func birthX(motherMinX: CGFloat, side: CGFloat, burst: Int, minX: CGFloat, maxX: CGFloat) -> CGFloat {
+        let first = min(max(motherMinX + side * 56, minX), max(minX, maxX))
+        let room = side > 0 ? maxX - first : first - minX
+        let slots = max(1, Int(max(0, room) / birthSpacing) + 1)
+        return first + side * CGFloat(max(0, burst) % slots) * birthSpacing
+    }
+
     // MARK: - Spawn / Remove
 
     /// 겨울 에디션 세션 펫 모자 — 지금 떠 있는 세션 펫(데스크톱 펫 제외) 중 덜 쓴 모자, 같으면 바로 전 모자의 반대
@@ -831,7 +851,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if let m = mother?.petWindow, m.isVisible {
             let vf = (PetPlacement.screen ?? NSScreen.main!).visibleFrame
             let side: CGFloat = m.frame.midX > vf.midX ? -1 : 1  // 화면 가운데 쪽으로
-            birthX = min(max(m.frame.minX + side * 56, vf.minX), vf.maxX - m.frame.width)
+            let now = Date()
+            birthBurst = now.timeIntervalSince(lastBirthAt) < Self.birthBurstWindow ? birthBurst + 1 : 0
+            lastBirthAt = now
+            birthX = Self.birthX(motherMinX: m.frame.minX, side: side, burst: birthBurst,
+                                 minX: vf.minX, maxX: vf.maxX - m.frame.width)
             mother?.petWindow.petView.setState(.happy)
         }
         let petWindow = PetWindow(sessionId: info.sessionId, color: color, startX: birthX)
