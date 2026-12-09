@@ -1,5 +1,6 @@
 import Foundation
 import Cocoa
+import ClaudePetCore
 
 enum ClaudeStatus: Equatable {
     case notRunning
@@ -19,6 +20,7 @@ struct SessionInfo: Equatable {
     var app: String = ""         // 세션을 띄운 앱 (__CFBundleIdentifier)
     var term: String = ""        // TERM_PROGRAM
     var orcaTerminal: String = "" // ORCA_TERMINAL_HANDLE
+    var agent: AgentKind = .claude // 세션을 띄운 에이전트 (Codex 세션은 기록 파일에서 찾은 것. 없으면 Claude)
 
     static func == (lhs: SessionInfo, rhs: SessionInfo) -> Bool {
         return lhs.sessionId == rhs.sessionId && lhs.status == rhs.status
@@ -49,9 +51,21 @@ class ClaudeMonitor {
     /// 상태 파일이 남아 있는 세션 (숨긴 세션 포함). 숨었다 다시 나오는 감자의 색·작업시간을 언제까지 기억할지 정할 때 쓴다
     private(set) var sessionsOnDisk = Set<String>()
 
+    /// Codex 세션은 Codex 가 남기는 기록 파일(~/.codex/sessions)에서 찾는다. 훅을 설치하지 않는다
+    private let codexScanner = CodexSessionScanner()
+    /// "에이전트" 메뉴에서 Codex 를 켰는가. false 면 기록 파일을 읽지 않는다. 앱이 동기화마다 정한다
+    var codexEnabled = false
+
     func isDesktopRunning() -> Bool {
         return NSWorkspace.shared.runningApplications.contains {
             $0.bundleIdentifier == "com.anthropic.claudefordesktop"
+        }
+    }
+
+    /// Codex 데스크톱 앱이 떠 있는가. Codex 메인 펫을 띄우는 판정(AppDelegate.syncCodexDesktop)과 같은 기준이다
+    func isCodexDesktopRunning() -> Bool {
+        return NSWorkspace.shared.runningApplications.contains {
+            $0.bundleIdentifier == SessionJump.codexBundleId
         }
     }
 
@@ -121,12 +135,30 @@ class ClaudeMonitor {
                 pid: Int32(truncatingIfNeeded: json["pid"] as? Int ?? 0),
                 app: json["app"] as? String ?? "",
                 term: json["term"] as? String ?? "",
-                orcaTerminal: json["orca_terminal"] as? String ?? ""
+                orcaTerminal: json["orca_terminal"] as? String ?? "",
+                agent: AgentKind.parse(json["agent"])
             ))
         }
 
         workedSessions.formIntersection(onDisk)
         sessionsOnDisk = onDisk
+
+        // Codex 를 켰을 때만 Codex 세션을 기록 파일에서 찾는다. 같은 번호의 Claude 상태 파일이 있으면(있을 수 없지만) 그쪽을 둔다
+        guard codexEnabled else { return sessions }
+        for live in codexScanner.scan(now: Date(), idleHideAfter: idleHideAfter, excluding: onDisk,
+                                      terminalCwds: CodexProcesses.terminalCwds(),
+                                      desktopRunning: isCodexDesktopRunning()) {
+            sessions.append(SessionInfo(
+                sessionId: live.sessionId,
+                status: live.activity == .working ? .working : .idle,
+                cwd: live.cwd,
+                tool: "none",
+                timestamp: Int(live.modified.timeIntervalSince1970),
+                app: live.isDesktop ? SessionJump.codexBundleId : "",
+                agent: .codex
+            ))
+        }
+        sessionsOnDisk.formUnion(codexScanner.knownIds)
         return sessions
     }
 }
