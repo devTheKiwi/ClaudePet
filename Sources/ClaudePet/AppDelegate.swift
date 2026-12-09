@@ -1,11 +1,12 @@
 import Cocoa
+import ClaudePetCore
 
 // MARK: - Per-session Pet Data
 
 struct PetSession {
-    let petWindow: PetWindow
+    var petWindow: PetWindow   // 펫 모양을 바꾸면 같은 자리에 새로 만든 창으로 바뀐다
     let speechBubble: SpeechBubbleWindow
-    let colorIndex: Int
+    var colorIndex: Int
     var lastStatus: ClaudeStatus
     var cwd: String
     var sessionStart: Date = Date()
@@ -13,6 +14,8 @@ struct PetSession {
     var creditedMinutes: Int = 0   // 일별 작업시간에 이미 적립한 분 (세션별 독립 카운트)
     var lastTool: String = ""
     var info: SessionInfo? = nil   // 훅이 남긴 최신 값 (더블클릭으로 세션 창 찾기)
+    /// 이 펫이 어느 에이전트의 것인가(그림 모양은 설정으로 정해지고, 메뉴 제목·작업시간 합계·문구는 이것을 본다)
+    var agent: AgentKind = .claude
 }
 
 /// 쉬느라 숨은 감자 (쉬는 펫 숨기기). 그 세션이 다시 일하면 색·작업시간·모여 있기 순서를 이어 쓴다
@@ -22,6 +25,7 @@ struct RestingPet {
     let workingSeconds: Int
     let creditedMinutes: Int
     let winterHat: WinterHat   // 다시 나와도 같은 겨울 모자를 쓴다
+    var agent: AgentKind = .claude   // 색 번호는 같은 에이전트 안에서만 쓴다
 }
 
 // MARK: - Time Tracker
@@ -89,6 +93,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var showTimerEnabled: Bool = true
     var desktopWasRunning: Bool = false
     var desktopStartTime: Date?
+    /// Codex·Antigravity 데스크톱 앱이 떠 있는 동안만 있는 메인 펫("desktop" 과 같은 역할)
+    static let codexDesktopId = "codex-desktop"
+    static let antigravityDesktopId = "antigravity-desktop"
+    static let agentMainPetIds: [String: AgentKind] = [codexDesktopId: .codex, antigravityDesktopId: .antigravity]
+    var agentDesktopWasRunning: Set<AgentKind> = []
+    var agentDesktopStartTime: [AgentKind: Date] = [:]
     var lastTokenMilestone: Int = 0
     var lastMilestoneDate: String = ""
 
@@ -104,11 +114,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // 첫 실행 시 Hook 설정 팝업
         HookSetup.checkAndPrompt()
+        HookSetup.upgradeAntigravityHookIfNeeded()
 
         // Hook 자동 복구 시 재시작 안내
         if HookSetup.needsClaudeRestart {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
-                if let session = self?.sessions.values.first {
+                if let session = self?.sessions.values.first(where: { $0.agent == .claude }) {
                     let msg = L10n.isKorean ? "Hook 복구됨! Claude Code를 재시작해주세요!" : "Hooks repaired! Please restart Claude Code!"
                     self?.showSpeech(msg, for: session)
                 }
@@ -146,11 +157,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func spawnDefaultPet() {
-        let color = PetColor.palette[0]
+        let kind = Self.petKind(of: .claude)
+        let color = PetColor.palette(for: kind)[0]
         let screen = PetPlacement.screen ?? NSScreen.main!
         let startX = screen.visibleFrame.midX - 32
 
-        let petWindow = PetWindow(sessionId: "default", color: color, startX: startX)
+        let petWindow = PetWindow(sessionId: "default", color: color, kind: kind, startX: startX)
         let speechBubble = SpeechBubbleWindow()
         petWindow.petView.winterHat = nextWinterHat()
         petWindow.orderFront(nil)
@@ -211,7 +223,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 case .idle: statusIcon = "🟢"
                 case .notRunning: statusIcon = "⚫"
                 }
-                let title = "\(statusIcon) \(dir.isEmpty ? "Claude" : dir)"
+                let title = "\(statusIcon) \(dir.isEmpty ? Self.agentName(session.agent) : dir)"
                 menu.addItem(NSMenuItem(title: title, action: nil, keyEquivalent: ""))
             }
         }
@@ -355,7 +367,88 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let langItem = NSMenuItem(title: L10n.menuLanguage, action: nil, keyEquivalent: "")
         langItem.submenu = langMenu
 
-        return [timerToggle, skinItem, langItem, placementMenuItem(), idleHideMenuItem()]
+        return [timerToggle, skinItem, petShapeMenuItem(), agentsMenuItem(), langItem, placementMenuItem(), idleHideMenuItem()]
+    }
+
+    // MARK: - Pet Shape
+
+    /// "펫 모양" 설정(Claude 펫의 모양)
+    static var claudeShape: PetShape {
+        PetShapeChoice.resolve(UserDefaults.standard.object(forKey: PetShapeChoice.defaultsKey))
+    }
+
+    /// 에이전트의 펫 그림 종류. Codex 는 Claude 의 반대 모양이라 둘이 늘 구별된다
+    static func petKind(of agent: AgentKind) -> PetKind {
+        agent.hasOwnLook ? .algamja : PetKind(agent.petShape(claude: claudeShape))
+    }
+
+    /// 메뉴 제목 등에 쓰는 에이전트 이름
+    static func agentName(_ agent: AgentKind) -> String {
+        switch agent {
+        case .claude: return "Claude"
+        case .codex: return "Codex"
+        case .antigravity: return "Antigravity"
+        }
+    }
+
+    /// "펫 모양": 감자 / 고구마. 모든 펫이 같이 쓰고 claudepet_pet_shape 에 저장된다
+    private func petShapeMenuItem() -> NSMenuItem {
+        let current = Self.claudeShape
+        let menu = NSMenu()
+        for (shape, title) in [(PetShape.potato, L10n.petShapePotato), (PetShape.goguma, L10n.petShapeGoguma)] {
+            let item = NSMenuItem(title: title, action: #selector(changePetShape(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = shape.rawValue
+            item.state = current == shape ? .on : .off
+            menu.addItem(item)
+        }
+        let item = NSMenuItem(title: L10n.menuPetShape, action: nil, keyEquivalent: "")
+        item.submenu = menu
+        return item
+    }
+
+    @objc private func changePetShape(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let picked = PetShape(rawValue: raw) else { return }
+        guard picked != Self.claudeShape else { return }
+        UserDefaults.standard.set(picked.rawValue, forKey: PetShapeChoice.defaultsKey)
+        applyPetKinds()
+        rebuildStatusMenu()
+        if let session = sessions.values.first(where: { $0.agent == .claude }) ?? sessions.values.first {
+            showSpeech(L10n.petShapeChanged(picked), for: session)
+        }
+    }
+
+    /// 화면의 모든 펫을 지금 설정의 모양(Codex 펫은 그 반대)으로 맞춘다. 이미 맞으면 아무 일도 하지 않으므로 몇 번을 불러도 안전하다.
+    /// 감자와 고구마는 창 높이가 달라 창을 새로 만들어 같은 자리에 놓고 상태를 옮긴다.
+    /// 등장 장면 도중인 펫은 건너뛴다 — 장면은 1.4초라 syncSessions(2초마다)가 곧 이어서 바꾼다.
+    /// (퇴장 중인 펫은 이미 sessions 에서 빠져 있어 대상이 아니다.)
+    private func applyPetKinds() {
+        for id in sessions.keys.sorted() {
+            guard let s = sessions[id] else { continue }
+            let want = Self.petKind(of: s.agent)
+            guard s.petWindow.petView.kind != want, !s.petWindow.petView.isStaging else { continue }
+            let old = s.petWindow
+            let oldView = old.petView
+            let palette = PetColor.palette(for: want)
+            let index = PetShapeChoice.carriedColorIndex(s.colorIndex, paletteCount: palette.count)
+            let win = PetWindow(sessionId: id, color: palette[index], kind: want, startX: old.frame.origin.x)
+            win.homeX = old.homeX
+            let view = win.petView
+            view.petMode = oldView.petMode
+            view.skin = oldView.skin
+            view.winterHat = oldView.winterHat
+            view.claudeStatus = oldView.claudeStatus
+            view.workingSeconds = oldView.workingSeconds
+            view.showTimer = oldView.showTimer
+            view.state = oldView.state
+            if old.hoverFaded { win.hoverFaded = true }
+            setupClickHandlers(for: id, petWindow: win)
+            if old.isVisible { win.orderFront(nil) }
+            oldView.shutdown()
+            old.orderOut(nil)
+            sessions[id]?.petWindow = win
+            sessions[id]?.colorIndex = index
+        }
     }
 
     // MARK: - Idle Hide
@@ -502,7 +595,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func modelMessage() -> String {
         // 활성 세션에서 모델명 가져오기
         for (id, _) in sessions {
-            if id == "default" || id == "desktop" { continue }
+            if id == "default" || id == "desktop" || Self.agentMainPetIds[id] != nil { continue }
             if let model = tokenTracker.modelForSession(id) {
                 let name = formatModelName(model)
                 return L10n.modelReactions(name).randomElement() ?? "I'm \(name)!"
@@ -555,6 +648,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateSessionTimes() {
         for (id, session) in sessions {
+            if let agent = Self.agentMainPetIds[id] {
+                // Codex·Antigravity 데스크톱: 켜진 시점부터 계속 카운트 (Claude 데스크톱 펫과 같다)
+                if let start = agentDesktopStartTime[agent] {
+                    sessions[id]?.petWindow.petView.workingSeconds = Int(Date().timeIntervalSince(start))
+                    sessions[id]?.petWindow.petView.showTimer = showTimerEnabled
+                }
+                continue
+            }
             if id == "desktop" {
                 // Desktop: 켜진 시점부터 계속 카운트
                 if let start = desktopStartTime {
@@ -570,10 +671,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 sessions[id]?.workingSeconds += 1
 
                 // 세션별로 자기 작업 분을 독립 적립 (전역 워터마크 폐기 — 순차·자정 과소집계 버그 수정)
+                // Codex 세션의 분은 오늘 총 작업(Claude 합계)에 더하지 않는다. 세션 펫의 작업시간 배지에만 쓴다.
                 let workedMinutes = (sessions[id]?.workingSeconds ?? 0) / 60
                 if workedMinutes > (sessions[id]?.creditedMinutes ?? 0) {
                     sessions[id]?.creditedMinutes = workedMinutes
-                    timeTracker.addMinute()
+                    if session.agent == .claude { timeTracker.addMinute() }
                 }
             }
 
@@ -592,17 +694,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func syncSessions() {
+        applyPetKinds()   // 등장 장면 도중이라 미룬 모양 바꿈을 이어 한다(이미 맞으면 아무 일도 하지 않는다)
+        claudeMonitor.codexEnabled = codexEnabled
+        claudeMonitor.antigravityEnabled = antigravityEnabled
         let liveInfos = claudeMonitor.checkSessions()
         let liveIds = Set(liveInfos.map { $0.sessionId })
 
         // 사라진 세션 제거 (단, "default"는 절대 제거하지 않음)
         let removedIds = Set(sessions.keys).subtracting(liveIds)
         for id in removedIds {
-            if id == "default" || id == "desktop" { continue } // 기본/Desktop Pet은 유지
+            if id == "default" || id == "desktop" || Self.agentMainPetIds[id] != nil { continue } // 기본/Desktop Pet은 유지
 
             if let session = sessions[id] {
-                // 마지막 하나 남으면 제거하지 않고 default로 전환
-                if sessions.count <= 1 {
+                // 마지막 Claude 펫 하나 남으면 제거하지 않고 default로 전환 (Codex 펫은 해당 없음: 쉬는 Codex 펫이 남지 않게)
+                if SessionRules.keepsAsLastClaudePet(isClaude: session.agent == .claude,
+                                                  claudeCount: sessions.values.filter({ $0.agent == .claude }).count) {
                     sessions[id]?.lastStatus = .notRunning
                     session.petWindow.petView.claudeStatus = .notRunning
                     continue
@@ -614,7 +720,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 // 쉬느라 숨는 거면 다시 나올 때 색·작업시간을 이어 쓴다 (세션이 끝난 거면 바로 아래에서 잊는다)
                 restingPets[id] = RestingPet(colorIndex: session.colorIndex, sessionStart: session.sessionStart,
                                              workingSeconds: session.workingSeconds, creditedMinutes: session.creditedMinutes,
-                                             winterHat: session.petWindow.petView.winterHat)
+                                             winterHat: session.petWindow.petView.winterHat, agent: session.agent)
                 sessions.removeValue(forKey: id)
                 // 인사 말풍선을 잠깐 보인 뒤 땅속으로 들어가고, 다 들어가면 창을 닫는다.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
@@ -654,7 +760,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             } else {
                 // "default" Pet이 세션 없이 살아있으면 → 첫 세션 연결
-                if let defaultSession = sessions["default"], sessions.count == 1 {
+                // Claude 세션일 때만 탄다(Codex 세션은 늘 새 펫을 만든다). Claude 펫이 default 하나뿐일 때와 같은 조건이다.
+                if let defaultSession = sessions["default"],
+                   SessionRules.inheritsDefaultPet(
+                       agent: info.agent, hasDefault: true,
+                       otherClaudeCount: sessions.filter { $0.key != "default" && $0.value.agent == .claude }.count) {
                     // default Pet의 상태를 새 세션으로 업데이트
                     sessions.removeValue(forKey: "default")
                     sessions[info.sessionId] = defaultSession
@@ -680,6 +790,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Desktop 감지
         syncDesktop()
+        syncAgentDesktop(.codex, id: Self.codexDesktopId,
+                         isRunning: codexEnabled && claudeMonitor.isCodexDesktopRunning(), startOffset: 132)
+        syncAgentDesktop(.antigravity, id: Self.antigravityDesktopId,
+                         isRunning: antigravityEnabled && claudeMonitor.isAntigravityRunning(), startOffset: 204)
 
         // 모여 있기 자리 (세션 수·권한 요청 상태가 바뀌면 줄을 다시 세움)
         updateGatherHomes()
@@ -688,7 +802,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // 펫과 같은 세션 상태를 ~/.claudepet/state.json 으로 내보낸다 (쓰기는 백그라운드, 실패해도 무시)
         stateExport.update(
-            pets: sessions.map { StateExport.Pet(id: $0.key, status: $0.value.lastStatus, info: $0.value.info) },
+            pets: sessions.filter { $0.value.agent == .claude }.map { StateExport.Pet(id: $0.key, status: $0.value.lastStatus, info: $0.value.info) },
             todayMinutes: timeTracker.todayTotalMinutes()
         )
     }
@@ -702,7 +816,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         for (threshold, message) in milestones.reversed() {
             if totalK >= threshold && lastTokenMilestone < threshold {
                 lastTokenMilestone = threshold
-                if let session = sessions.values.first(where: { $0.petWindow.petView.petMode == .code }) ?? sessions.values.first {
+                let claudePets = sessions.values.filter { $0.agent == .claude }
+                if let session = claudePets.first(where: { $0.petWindow.petView.petMode == .code }) ?? claudePets.first {
                     showSpeech(message, for: session)
                 }
                 break
@@ -727,10 +842,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             // Desktop 켜짐 → 펫 스폰
             desktopStartTime = Date()
             if sessions[desktopId] == nil {
-                let color = PetColor.palette[0]
+                let kind = Self.petKind(of: .claude)
+                let color = PetColor.palette(for: kind)[0]
                 let screen = PetPlacement.screen ?? NSScreen.main!
                 let startX = screen.visibleFrame.midX + 60
-                let petWindow = PetWindow(sessionId: desktopId, color: color, startX: startX)
+                let petWindow = PetWindow(sessionId: desktopId, color: color, kind: kind, startX: startX)
                 let speechBubble = SpeechBubbleWindow()
                 petWindow.orderFront(nil)
                 petWindow.petView.petMode = .desktop
@@ -781,6 +897,104 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         desktopWasRunning = isRunning
     }
 
+    /// Codex·Antigravity 메인 펫: 그 에이전트를 켰고 데스크톱 앱이 떠 있는 동안만 있다. syncDesktop 과 같은 흐름이되
+    /// 인사·시간 알림 말풍선은 없다(그 문구들이 Claude 를 이름으로 부른다). startOffset 은 화면 가운데에서 떨어진 첫 자리.
+    private func syncAgentDesktop(_ agent: AgentKind, id: String, isRunning: Bool, startOffset: CGFloat) {
+        let wasRunning = agentDesktopWasRunning.contains(agent)
+
+        if isRunning && !wasRunning {
+            agentDesktopStartTime[agent] = Date()
+            if sessions[id] == nil {
+                let kind = Self.petKind(of: agent)
+                let color = PetColor.palette(for: kind)[0]
+                let screen = PetPlacement.screen ?? NSScreen.main!
+                let startX = screen.visibleFrame.midX + startOffset   // Claude 데스크톱 펫(midX + 60) 옆
+                let petWindow = PetWindow(sessionId: id, color: color, kind: kind, startX: startX)
+                let speechBubble = SpeechBubbleWindow()
+                petWindow.orderFront(nil)
+                petWindow.petView.petMode = .desktop
+                setupClickHandlers(for: id, petWindow: petWindow)
+
+                var session = PetSession(
+                    petWindow: petWindow,
+                    speechBubble: speechBubble,
+                    colorIndex: 0,
+                    lastStatus: .idle,
+                    cwd: ""
+                )
+                session.agent = agent
+                sessions[id] = session
+            }
+        } else if !isRunning && wasRunning {
+            if let session = sessions[id] {
+                let petWin = session.petWindow
+                let bubbleWin = session.speechBubble
+                sessions.removeValue(forKey: id)
+                bubbleWin.orderOut(nil)
+                petWin.petView.playExit { petWin.orderOut(nil) }
+            }
+            agentDesktopStartTime[agent] = nil
+        }
+
+        if isRunning { agentDesktopWasRunning.insert(agent) } else { agentDesktopWasRunning.remove(agent) }
+    }
+
+    // MARK: - Agents
+
+    /// "에이전트" 메뉴에서 Codex 를 켰는가 (기본 꺼짐)
+    var codexEnabled: Bool {
+        CodexChoice.resolve(UserDefaults.standard.object(forKey: CodexChoice.defaultsKey))
+    }
+
+    /// "에이전트" 메뉴에서 Antigravity 를 켰는가 (기본 꺼짐)
+    var antigravityEnabled: Bool {
+        AntigravityChoice.resolve(UserDefaults.standard.object(forKey: AntigravityChoice.defaultsKey))
+    }
+
+    /// "에이전트": Claude 는 늘 켜져 있고, Codex·Antigravity 는 고를 수 있다.
+    /// Codex 를 켜면 Codex 가 남기는 세션 기록(~/.codex/sessions)을 읽어 세션마다 펫을 띄운다. 훅이나 Codex 설정은 건드리지 않는다.
+    /// Antigravity 를 켜면 연동 훅 설치를 묻고(HookSetup.connectAntigravity), 그 훅이 남기는 상태 파일로 세션마다 알감자를 띄운다.
+    private func agentsMenuItem() -> NSMenuItem {
+        let menu = NSMenu()
+        let claude = NSMenuItem(title: "Claude", action: nil, keyEquivalent: "")
+        claude.state = .on
+        claude.isEnabled = false
+        menu.addItem(claude)
+        let codex = NSMenuItem(title: "Codex", action: #selector(toggleCodex), keyEquivalent: "")
+        codex.target = self
+        codex.state = codexEnabled ? .on : .off
+        menu.addItem(codex)
+        let antigravity = NSMenuItem(title: "Antigravity", action: #selector(toggleAntigravity), keyEquivalent: "")
+        antigravity.target = self
+        antigravity.state = antigravityEnabled ? .on : .off
+        menu.addItem(antigravity)
+        let item = NSMenuItem(title: L10n.menuAgents, action: nil, keyEquivalent: "")
+        item.submenu = menu
+        return item
+    }
+
+    @objc private func toggleCodex() {
+        let on = !codexEnabled
+        UserDefaults.standard.set(on, forKey: CodexChoice.defaultsKey)
+        syncSessions()   // 켜면 바로 Codex 펫이 나오고, 끄면 바로 들어간다
+        rebuildStatusMenu()
+        if let session = sessions.values.first(where: { $0.agent == .claude }) ?? sessions.values.first {
+            showSpeech(on ? L10n.codexOn : L10n.codexOff, for: session)
+        }
+    }
+
+    @objc private func toggleAntigravity() {
+        let on = !antigravityEnabled
+        // 켤 때는 연동 훅이 있어야 세션이 보인다. 설치를 거절하거나 실패하면 켜지 않는다. 끌 때 훅은 그대로 둔다(상태 파일만 쓰지 않는다)
+        if on && !HookSetup.connectAntigravity() { return }
+        UserDefaults.standard.set(on, forKey: AntigravityChoice.defaultsKey)
+        syncSessions()
+        rebuildStatusMenu()
+        if let session = sessions.values.first(where: { $0.agent == .claude }) ?? sessions.values.first {
+            showSpeech(on ? L10n.antigravityOn : L10n.antigravityOff, for: session)
+        }
+    }
+
     // MARK: - Click Handler Setup
 
     private func setupClickHandlers(for sessionId: String, petWindow: PetWindow) {
@@ -810,23 +1024,28 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func spawnPet(for info: SessionInfo) {
         // 쉬느라 숨었던 감자면 원래 색을 다시 쓴다 (그새 다른 감자가 그 색을 쓰고 있으면 새로 고른다).
         // 새로 고를 땐 사용 중인 색, 되도록 숨은 감자 색도 빼고 랜덤
-        let resting = restingPets.removeValue(forKey: info.sessionId)
-        let usedColors = Set(sessions.values.map { $0.colorIndex })
-        let restingColors = Set(restingPets.values.map { $0.colorIndex })
-        let allColors = Array(1..<PetColor.palette.count)
+        // 색 번호는 같은 에이전트끼리만 견준다(Claude 쪽 결과는 그대로)
+        let agent = info.agent
+        let resting = restingPets.removeValue(forKey: info.sessionId).flatMap { $0.agent == agent ? $0 : nil }
+        let usedColors = Set(sessions.values.filter { $0.agent == agent }.map { $0.colorIndex })
+        let restingColors = Set(restingPets.values.filter { $0.agent == agent }.map { $0.colorIndex })
+        let kind = Self.petKind(of: agent)
+        let palette = PetColor.palette(for: kind)
+        let allColors = Array(1..<palette.count)
         let colorIndex: Int
         if let resting, !usedColors.contains(resting.colorIndex) {
             colorIndex = resting.colorIndex
         } else {
             colorIndex = allColors.filter { !usedColors.contains($0) && !restingColors.contains($0) }.randomElement()
                 ?? allColors.filter { !usedColors.contains($0) }.randomElement()
-                ?? Int.random(in: 1..<PetColor.palette.count)
+                ?? Int.random(in: 1..<palette.count)
         }
 
-        let color = PetColor.palette[colorIndex]
+        let color = palette[colorIndex]
         // 새 감자는 메인 감자(데스크톱 펫, 없으면 기본 펫) 바로 옆 땅에서 태어난다. 메인이 기뻐 뛰고,
         // 새 감자는 거기서 싹을 틔운 뒤 자기 자리로 걸어간다(모여 있기 모드면 자리로, 아니면 자유롭게).
-        let mother = sessions["desktop"] ?? sessions["default"]
+        let agentMother = Self.agentMainPetIds.first(where: { $0.value == agent }).flatMap { sessions[$0.key] }
+        let mother = agentMother ?? sessions["desktop"] ?? sessions["default"]
         var birthX: CGFloat?
         if let m = mother?.petWindow, m.isVisible {
             let vf = (PetPlacement.screen ?? NSScreen.main!).visibleFrame
@@ -834,7 +1053,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             birthX = min(max(m.frame.minX + side * 56, vf.minX), vf.maxX - m.frame.width)
             mother?.petWindow.petView.setState(.happy)
         }
-        let petWindow = PetWindow(sessionId: info.sessionId, color: color, startX: birthX)
+        let petWindow = PetWindow(sessionId: info.sessionId, color: color, kind: kind, startX: birthX)
         let speechBubble = SpeechBubbleWindow()
         petWindow.petView.winterHat = resting?.winterHat ?? nextWinterHat()
 
@@ -851,6 +1070,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             cwd: info.cwd,
             info: info
         )
+        session.agent = agent
         if let resting {
             // 작업시간 뱃지·오늘 적립한 분·모여 있기 순서를 숨기 전 그대로 이어 간다
             session.sessionStart = resting.sessionStart
@@ -908,7 +1128,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             clickMessages = L10n.clickNotRunning
         }
 
-        if let msg = clickMessages.randomElement() {
+        // Codex·Antigravity 펫은 Claude 를 이름으로 부르는 문구를 쓰지 않는다
+        let usable = session.agent != .claude ? clickMessages.filter { !$0.contains("Claude") } : clickMessages
+        if let msg = usable.randomElement() {
             showSpeech(msg, for: session)
         }
         session.petWindow.petView.setState(.happy)
@@ -964,12 +1186,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         case .idle: statusText = L10n.menuIdle
         case .notRunning: statusText = L10n.menuOff
         }
-        menu.addItem(NSMenuItem(title: "\(dir.isEmpty ? "Claude" : dir) - \(statusText)", action: nil, keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "\(dir.isEmpty ? Self.agentName(session.agent) : dir) - \(statusText)", action: nil, keyEquivalent: ""))
 
         // 세션 창으로 가기 (세션 없는 기본 펫은 갈 곳이 없어 뺀다)
         if sessionId != "default" {
             let jumpItem = NSMenuItem(
-                title: sessionId == "desktop" ? L10n.menuOpenDesktop : L10n.menuJump,
+                title: sessionId == "desktop" ? L10n.menuOpenDesktop : sessionId == Self.codexDesktopId ? L10n.menuOpenCodex
+                    : sessionId == Self.antigravityDesktopId ? L10n.menuOpenAntigravity : L10n.menuJump,
                 action: #selector(jumpMenuClicked(_:)),
                 keyEquivalent: ""
             )
@@ -1056,7 +1279,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // idle: 기본 멘트 + 모델 멘트 + (스킨에 따라) 에디션 멘트를 가중치 있게 섞기
-        var pool = L10n.idleMessages + [modelMessage()]
+        // Codex·Antigravity 펫은 모델 멘트("나는 Claude!")를 쓰지 않는다
+        var pool = L10n.idleMessages + (session.agent != .claude ? [] : [modelMessage()])
         switch session.petWindow.petView.skin {
         case .summer: pool += L10n.summerMessages + L10n.summerMessages   // 여름 멘트 자주
         case .spring: pool += L10n.springMessages + L10n.springMessages   // 봄 멘트 자주

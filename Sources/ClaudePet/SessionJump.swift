@@ -1,5 +1,6 @@
 import Cocoa
 import Darwin
+import ClaudePetCore
 
 /// 펫을 더블클릭하면 그 세션이 열린 창으로 간다.
 /// 순서: Orca 터미널 탭 → 클로드 데스크톱 Code 세션 → 맥 기본 터미널·iTerm2 탭 → 그 밖의 앱은 앞으로만 띄운다.
@@ -15,6 +16,7 @@ enum SessionJump {
     }
 
     static let desktopBundleId = "com.anthropic.claudefordesktop"
+    static let codexBundleId = "com.openai.codex"
     private static let orcaBundleId = "com.stablyai.orca"
     private static let terminalBundleId = "com.apple.Terminal"
     private static let iTermBundleId = "com.googlecode.iterm2"
@@ -32,6 +34,14 @@ enum SessionJump {
         if sessionId == "desktop" {
             return activate(bundleId: desktopBundleId) ? .jumped : .notFound
         }
+        // Codex 메인 펫(Codex 데스크톱) → Codex 앱
+        if sessionId == "codex-desktop" {
+            return activate(bundleId: codexBundleId) ? .jumped : .notFound
+        }
+        // Antigravity 메인 펫 → Antigravity 앱
+        if sessionId == "antigravity-desktop" {
+            return activate(bundleId: AntigravitySession.appBundleId) ? .jumped : .notFound
+        }
 
         // 1. Orca: 훅이 남긴 터미널 번호로 그 탭을 앞으로
         if let handle = info?.orcaTerminal, !handle.isEmpty {
@@ -40,7 +50,8 @@ enum SessionJump {
 
         // 2. 클로드 데스크톱 Code 세션: 데스크톱 세션 기록에서 같은 세션을 찾아 데스크톱 주소로 연다
         //    (세션 번호만 쓰므로 훅이 새 버전이 아니어도 된다)
-        if let desktop = desktopSession(cliSessionId: sessionId) {
+        //    Codex·Antigravity 세션은 이 기록에 없으니 건너뛴다(pid·app·term 경로만 탄다)
+        if (info?.agent ?? .claude) == .claude, let desktop = desktopSession(cliSessionId: sessionId) {
             if desktop.archived { return .closed }
             if let url = URL(string: "claude://code/continue?session=\(desktop.localId)") {
                 DispatchQueue.main.async { NSWorkspace.shared.open(url) }
@@ -49,6 +60,11 @@ enum SessionJump {
         }
 
         guard let info = info else { return .notFound }
+        // 기록 파일에서 찾은 Codex 세션은 프로세스 번호가 없다 → 데스크톱 앱에서 연 세션이면 Codex 앱을 앞으로.
+        // VS Code 확장·터미널에서 연 세션은 어느 창인지 알 수 없어 엉뚱한 앱을 띄우지 않는다
+        if info.agent == .codex && info.pid == 0 {
+            return info.app == codexBundleId && activate(bundleId: codexBundleId) ? .jumped : .notFound
+        }
         // 새 훅은 pid를 늘 남긴다 → 0이면 업데이트 전 훅이 쓴 기록
         if info.pid == 0 { return .oldHook }
         let app = !info.app.isEmpty ? info.app
