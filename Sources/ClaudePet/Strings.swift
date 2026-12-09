@@ -240,6 +240,8 @@ struct L10n {
     static var menuPetShape: String { isKorean ? "펫 모양" : "Pet shape" }
     static var menuAgents: String { isKorean ? "에이전트" : "Agents" }
     static var codexOn: String { isKorean ? "Codex 세션도 보여 줄게! (Codex 는 반대 모양이야)" : "I'll show Codex sessions too! (Codex gets the other shape)" }
+    static var antigravityOn: String { isKorean ? "Antigravity 세션은 알감자로 보여 줄게!" : "Antigravity sessions show up as baby potatoes!" }
+    static var antigravityOff: String { isKorean ? "Antigravity 세션은 이제 안 보여 줄게!" : "Antigravity sessions are hidden now!" }
     static var codexOff: String { isKorean ? "Codex 세션은 이제 안 보여 줄게!" : "Codex sessions are hidden now!" }
     static var petShapePotato: String { isKorean ? "🥔 감자" : "🥔 Potato" }
     static var petShapeGoguma: String { isKorean ? "🍠 고구마" : "🍠 Sweet potato" }
@@ -292,6 +294,7 @@ struct L10n {
 
     static var menuJump: String { isKorean ? "이 세션 창으로 가기 (더블클릭)" : "Go to this session (double-click)" }
     static var menuOpenCodex: String { isKorean ? "Codex 열기 (더블클릭)" : "Open Codex (double-click)" }
+    static var menuOpenAntigravity: String { isKorean ? "Antigravity 열기 (더블클릭)" : "Open Antigravity (double-click)" }
     static var menuOpenDesktop: String { isKorean ? "Claude Desktop 열기 (더블클릭)" : "Open Claude Desktop (double-click)" }
     static var jumpAppOnly: String { isKorean ? "앱은 열었는데 탭까지는 못 찾았어!" : "Opened the app, but couldn't find the tab!" }
     static var jumpNeedsPermission: String {

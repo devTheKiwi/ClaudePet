@@ -10,10 +10,12 @@ enum PetMode {
 
 // MARK: - Pet Kind
 
-/// 펫 그림 종류: 감자(기본) · 고구마(그리기는 PetGoguma.swift). "펫 모양" 메뉴에서 고른다.
+/// 펫 그림 종류: 감자(기본) · 고구마(그리기는 PetGoguma.swift)는 "펫 모양" 메뉴에서 고른다.
+/// 알감자(그리기는 PetAlgamja.swift)는 Antigravity 세션의 그림이다.
 enum PetKind {
     case potato
     case goguma
+    case algamja
 
     init(_ shape: PetShape) {
         switch shape {
@@ -22,10 +24,11 @@ enum PetKind {
         }
     }
 
-    var shape: PetShape {
+    /// 펫 창 높이(pt). 알감자는 감자보다 작아 감자 창에 들어간다.
+    var windowHeight: CGFloat {
         switch self {
-        case .potato: return .potato
-        case .goguma: return .goguma
+        case .potato, .algamja: return PetShape.potato.windowHeight
+        case .goguma: return PetShape.goguma.windowHeight
         }
     }
 }
@@ -156,7 +159,7 @@ class PetWindow: NSWindow {
 
         let screen = PetPlacement.screen ?? NSScreen.main!
         let visibleFrame = screen.visibleFrame
-        let petSize = NSSize(width: 96, height: kind.shape.windowHeight)
+        let petSize = NSSize(width: 96, height: kind.windowHeight)
 
         let x = startX ?? CGFloat.random(in: visibleFrame.origin.x...(visibleFrame.maxX - petSize.width))
         let y = visibleFrame.origin.y
@@ -544,6 +547,10 @@ class PetView: NSView {
 
         if kind == .goguma {
             drawGoguma(context: context, centerX: centerX, bounceY: bounceY, footOffset: footOffset)
+            return
+        }
+        if kind == .algamja {
+            drawAlgamja(context: context, centerX: centerX)
             return
         }
 

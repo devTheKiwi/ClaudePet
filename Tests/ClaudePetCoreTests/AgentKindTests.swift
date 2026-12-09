@@ -5,6 +5,7 @@ final class AgentKindTests: XCTestCase {
     func testKnownValues() {
         XCTAssertEqual(AgentKind.parse("claude"), .claude)
         XCTAssertEqual(AgentKind.parse("codex"), .codex)
+        XCTAssertEqual(AgentKind.parse("antigravity"), .antigravity)
     }
 
     func testMissingOrUnknownFallsBackToClaude() {
@@ -28,5 +29,17 @@ final class AgentKindTests: XCTestCase {
         XCTAssertFalse(CodexChoice.resolve("yes"))
         XCTAssertFalse(CodexChoice.resolve(false))
         XCTAssertTrue(CodexChoice.resolve(true))
+    }
+
+    func testOnlyAntigravityHasItsOwnLook() {
+        XCTAssertFalse(AgentKind.claude.hasOwnLook)
+        XCTAssertFalse(AgentKind.codex.hasOwnLook)
+        XCTAssertTrue(AgentKind.antigravity.hasOwnLook)
+    }
+
+    func testAntigravityIsOffUntilTurnedOn() {
+        XCTAssertFalse(AntigravityChoice.resolve(nil))
+        XCTAssertFalse(AntigravityChoice.resolve(1))
+        XCTAssertTrue(AntigravityChoice.resolve(true))
     }
 }

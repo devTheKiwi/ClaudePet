@@ -210,11 +210,12 @@ extension PetColor {
         goguma(0.66, 0.50, 0.78),  // 연보라
     ]
 
-    /// 펫 종류에 맞는 팔레트. 감자는 지금의 `palette` 그대로다.
+    /// 펫 종류에 맞는 팔레트. 감자는 지금의 `palette` 그대로, 고구마·알감자는 각자의 세션 색 목록이다.
     static func palette(for kind: PetKind) -> [PetColor] {
         switch kind {
         case .potato: return palette
         case .goguma: return gogumaPalette
+        case .algamja: return algamjaPalette
         }
     }
 }

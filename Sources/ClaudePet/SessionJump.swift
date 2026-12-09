@@ -38,6 +38,10 @@ enum SessionJump {
         if sessionId == "codex-desktop" {
             return activate(bundleId: codexBundleId) ? .jumped : .notFound
         }
+        // Antigravity 메인 펫 → Antigravity 앱
+        if sessionId == "antigravity-desktop" {
+            return activate(bundleId: AntigravitySession.appBundleId) ? .jumped : .notFound
+        }
 
         // 1. Orca: 훅이 남긴 터미널 번호로 그 탭을 앞으로
         if let handle = info?.orcaTerminal, !handle.isEmpty {
@@ -46,8 +50,8 @@ enum SessionJump {
 
         // 2. 클로드 데스크톱 Code 세션: 데스크톱 세션 기록에서 같은 세션을 찾아 데스크톱 주소로 연다
         //    (세션 번호만 쓰므로 훅이 새 버전이 아니어도 된다)
-        //    Codex 세션은 이 기록에 없으니 건너뛴다(pid·app·term 경로만 탄다)
-        if info?.agent != .codex, let desktop = desktopSession(cliSessionId: sessionId) {
+        //    Codex·Antigravity 세션은 이 기록에 없으니 건너뛴다(pid·app·term 경로만 탄다)
+        if (info?.agent ?? .claude) == .claude, let desktop = desktopSession(cliSessionId: sessionId) {
             if desktop.archived { return .closed }
             if let url = URL(string: "claude://code/continue?session=\(desktop.localId)") {
                 DispatchQueue.main.async { NSWorkspace.shared.open(url) }
