@@ -1,11 +1,12 @@
 import Cocoa
+import ClaudePetCore
 
 // MARK: - Per-session Pet Data
 
 struct PetSession {
-    let petWindow: PetWindow
+    var petWindow: PetWindow   // 펫 모양을 바꾸면 같은 자리에 새로 만든 창으로 바뀐다
     let speechBubble: SpeechBubbleWindow
-    let colorIndex: Int
+    var colorIndex: Int
     var lastStatus: ClaudeStatus
     var cwd: String
     var sessionStart: Date = Date()
@@ -146,11 +147,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func spawnDefaultPet() {
-        let color = PetColor.palette[0]
+        let kind = Self.petKind
+        let color = PetColor.palette(for: kind)[0]
         let screen = PetPlacement.screen ?? NSScreen.main!
         let startX = screen.visibleFrame.midX - 32
 
-        let petWindow = PetWindow(sessionId: "default", color: color, startX: startX)
+        let petWindow = PetWindow(sessionId: "default", color: color, kind: kind, startX: startX)
         let speechBubble = SpeechBubbleWindow()
         petWindow.petView.winterHat = nextWinterHat()
         petWindow.orderFront(nil)
@@ -355,7 +357,73 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let langItem = NSMenuItem(title: L10n.menuLanguage, action: nil, keyEquivalent: "")
         langItem.submenu = langMenu
 
-        return [timerToggle, skinItem, langItem, placementMenuItem(), idleHideMenuItem()]
+        return [timerToggle, skinItem, petShapeMenuItem(), langItem, placementMenuItem(), idleHideMenuItem()]
+    }
+
+    // MARK: - Pet Shape
+
+    /// 지금 설정된 펫 그림 종류
+    static var petKind: PetKind {
+        PetKind(PetShapeChoice.resolve(UserDefaults.standard.object(forKey: PetShapeChoice.defaultsKey)))
+    }
+
+    /// "펫 모양": 감자 / 고구마. 모든 펫이 같이 쓰고 claudepet_pet_shape 에 저장된다
+    private func petShapeMenuItem() -> NSMenuItem {
+        let current = Self.petKind.shape
+        let menu = NSMenu()
+        for (shape, title) in [(PetShape.potato, L10n.petShapePotato), (PetShape.goguma, L10n.petShapeGoguma)] {
+            let item = NSMenuItem(title: title, action: #selector(changePetShape(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = shape.rawValue
+            item.state = current == shape ? .on : .off
+            menu.addItem(item)
+        }
+        let item = NSMenuItem(title: L10n.menuPetShape, action: nil, keyEquivalent: "")
+        item.submenu = menu
+        return item
+    }
+
+    @objc private func changePetShape(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let picked = PetShape(rawValue: raw) else { return }
+        guard picked != Self.petKind.shape else { return }
+        UserDefaults.standard.set(picked.rawValue, forKey: PetShapeChoice.defaultsKey)
+        applyPetKinds()
+        rebuildStatusMenu()
+        if let session = sessions.values.first {
+            showSpeech(L10n.petShapeChanged(picked), for: session)
+        }
+    }
+
+    /// 화면의 모든 펫을 지금 설정의 모양으로 맞춘다. 이미 맞으면 아무 일도 하지 않으므로 몇 번을 불러도 안전하다.
+    /// 감자와 고구마는 창 높이가 달라 창을 새로 만들어 같은 자리에 놓고 상태를 옮긴다.
+    /// 등장 장면 도중인 펫은 건너뛴다 — 장면은 1.4초라 syncSessions(2초마다)가 곧 이어서 바꾼다.
+    /// (퇴장 중인 펫은 이미 sessions 에서 빠져 있어 대상이 아니다.)
+    private func applyPetKinds() {
+        let want = Self.petKind
+        for id in sessions.keys.sorted() {
+            guard let s = sessions[id], s.petWindow.petView.kind != want, !s.petWindow.petView.isStaging else { continue }
+            let old = s.petWindow
+            let oldView = old.petView
+            let palette = PetColor.palette(for: want)
+            let index = PetShapeChoice.carriedColorIndex(s.colorIndex, paletteCount: palette.count)
+            let win = PetWindow(sessionId: id, color: palette[index], kind: want, startX: old.frame.origin.x)
+            win.homeX = old.homeX
+            let view = win.petView
+            view.petMode = oldView.petMode
+            view.skin = oldView.skin
+            view.winterHat = oldView.winterHat
+            view.claudeStatus = oldView.claudeStatus
+            view.workingSeconds = oldView.workingSeconds
+            view.showTimer = oldView.showTimer
+            view.state = oldView.state
+            if old.hoverFaded { win.hoverFaded = true }
+            setupClickHandlers(for: id, petWindow: win)
+            if old.isVisible { win.orderFront(nil) }
+            oldView.shutdown()
+            old.orderOut(nil)
+            sessions[id]?.petWindow = win
+            sessions[id]?.colorIndex = index
+        }
     }
 
     // MARK: - Idle Hide
@@ -592,6 +660,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func syncSessions() {
+        applyPetKinds()   // 등장 장면 도중이라 미룬 모양 바꿈을 이어 한다(이미 맞으면 아무 일도 하지 않는다)
         let liveInfos = claudeMonitor.checkSessions()
         let liveIds = Set(liveInfos.map { $0.sessionId })
 
@@ -727,10 +796,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             // Desktop 켜짐 → 펫 스폰
             desktopStartTime = Date()
             if sessions[desktopId] == nil {
-                let color = PetColor.palette[0]
+                let kind = Self.petKind
+                let color = PetColor.palette(for: kind)[0]
                 let screen = PetPlacement.screen ?? NSScreen.main!
                 let startX = screen.visibleFrame.midX + 60
-                let petWindow = PetWindow(sessionId: desktopId, color: color, startX: startX)
+                let petWindow = PetWindow(sessionId: desktopId, color: color, kind: kind, startX: startX)
                 let speechBubble = SpeechBubbleWindow()
                 petWindow.orderFront(nil)
                 petWindow.petView.petMode = .desktop
@@ -813,17 +883,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let resting = restingPets.removeValue(forKey: info.sessionId)
         let usedColors = Set(sessions.values.map { $0.colorIndex })
         let restingColors = Set(restingPets.values.map { $0.colorIndex })
-        let allColors = Array(1..<PetColor.palette.count)
+        let kind = Self.petKind
+        let palette = PetColor.palette(for: kind)
+        let allColors = Array(1..<palette.count)
         let colorIndex: Int
         if let resting, !usedColors.contains(resting.colorIndex) {
             colorIndex = resting.colorIndex
         } else {
             colorIndex = allColors.filter { !usedColors.contains($0) && !restingColors.contains($0) }.randomElement()
                 ?? allColors.filter { !usedColors.contains($0) }.randomElement()
-                ?? Int.random(in: 1..<PetColor.palette.count)
+                ?? Int.random(in: 1..<palette.count)
         }
 
-        let color = PetColor.palette[colorIndex]
+        let color = palette[colorIndex]
         // 새 감자는 메인 감자(데스크톱 펫, 없으면 기본 펫) 바로 옆 땅에서 태어난다. 메인이 기뻐 뛰고,
         // 새 감자는 거기서 싹을 틔운 뒤 자기 자리로 걸어간다(모여 있기 모드면 자리로, 아니면 자유롭게).
         let mother = sessions["desktop"] ?? sessions["default"]
@@ -834,7 +906,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             birthX = min(max(m.frame.minX + side * 56, vf.minX), vf.maxX - m.frame.width)
             mother?.petWindow.petView.setState(.happy)
         }
-        let petWindow = PetWindow(sessionId: info.sessionId, color: color, startX: birthX)
+        let petWindow = PetWindow(sessionId: info.sessionId, color: color, kind: kind, startX: birthX)
         let speechBubble = SpeechBubbleWindow()
         petWindow.petView.winterHat = resting?.winterHat ?? nextWinterHat()
 

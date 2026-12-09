@@ -1,4 +1,5 @@
 import Foundation
+import ClaudePetCore
 
 /// 시스템 언어 감지 기반 한/영 자동 전환
 struct L10n {
@@ -236,6 +237,15 @@ struct L10n {
     static var menuOff: String { isKorean ? "⚫ 꺼짐" : "⚫ Off" }
     static var menuWorkTime: String { isKorean ? "작업시간 표시" : "Show work time" }
     static var menuSkin: String { isKorean ? "스킨" : "Skins" }
+    static var menuPetShape: String { isKorean ? "펫 모양" : "Pet shape" }
+    static var petShapePotato: String { isKorean ? "🥔 감자" : "🥔 Potato" }
+    static var petShapeGoguma: String { isKorean ? "🍠 고구마" : "🍠 Sweet potato" }
+    static let petShapeChanged: (PetShape) -> String = { shape in
+        switch shape {
+        case .potato: return isKorean ? "감자로 돌아왔어! 🥔" : "Back to potato! 🥔"
+        case .goguma: return isKorean ? "고구마가 됐어! 🍠" : "I'm a sweet potato now! 🍠"
+        }
+    }
     static var menuUpdate: String { isKorean ? "업데이트!" : "Update!" }
     static var menuQuit: String { isKorean ? "종료" : "Quit" }
 
