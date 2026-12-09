@@ -49,6 +49,9 @@ class ClaudeMonitor {
     /// 상태 파일이 남아 있는 세션 (숨긴 세션 포함). 숨었다 다시 나오는 감자의 색·작업시간을 언제까지 기억할지 정할 때 쓴다
     private(set) var sessionsOnDisk = Set<String>()
 
+    /// 세션별 직전 상태. SubagentStop 은 상태를 바꾸지 않고 이 값을 잇는다.
+    private var lastStatus: [String: ClaudeStatus] = [:]
+
     func isDesktopRunning() -> Bool {
         return NSWorkspace.shared.runningApplications.contains {
             $0.bundleIdentifier == "com.anthropic.claudefordesktop"
@@ -93,9 +96,14 @@ class ClaudeMonitor {
             switch event {
             case "UserPromptSubmit", "PreToolUse":
                 status = .working
-            case "PostToolUse", "SubagentStop":
+            case "PostToolUse":
                 // 도구 하나 끝났지만 아직 작업 중일 수 있음
                 status = .working
+            case "SubagentStop":
+                // 하위 작업 하나가 끝났을 뿐이라 상태를 바꾸지 않는다. 답을 마친 Stop 뒤 몇 초 있다가
+                // SubagentStop 이 오면, 끝난 세션이 '작업 중'으로 되돌아가 계속 일하는 것처럼 보였다.
+                // 직전 상태를 모르면(앱을 막 켠 때) 쉬는 중으로 본다.
+                status = lastStatus[sessionId] ?? .idle
             case "Stop":
                 // Claude가 응답 완료 → 진짜 작업 끝
                 status = .idle
@@ -106,6 +114,8 @@ class ClaudeMonitor {
             default:
                 status = .idle
             }
+
+            lastStatus[sessionId] = status
 
             // 시작만 하고 요청을 받은 적 없는 세션(자동·백그라운드 세션 포함)은 감자를 띄우지 않는다.
             // 일한 적 있는 세션에 SessionStart가 오면 대화 압축이라 그대로 둔다.
@@ -126,6 +136,7 @@ class ClaudeMonitor {
         }
 
         workedSessions.formIntersection(onDisk)
+        lastStatus = lastStatus.filter { onDisk.contains($0.key) }   // 상태 파일이 사라진 세션은 잊는다
         sessionsOnDisk = onDisk
         return sessions
     }
