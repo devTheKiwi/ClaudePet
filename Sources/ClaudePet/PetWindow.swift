@@ -1144,10 +1144,17 @@ class PetView: NSView {
 
     // MARK: - Time Badge
 
-    private func drawTimeBadge(bodyX: CGFloat, headTopY: CGFloat, bounceY: CGFloat) {
+    /// 시간 뱃지 문자열 — 메인 펫(Desktop)은 오늘 총 작업을 "H:MM", 세션 펫은 작업 시간을 "MM:SS"
+    static func timeBadgeText(workingSeconds: Int, isDesktop: Bool) -> String {
         let totalMins = workingSeconds / 60
-        let secs = workingSeconds % 60
-        let timeText = String(format: "%02d:%02d", totalMins, secs)
+        if isDesktop {
+            return String(format: "%d:%02d", totalMins / 60, totalMins % 60)
+        }
+        return String(format: "%02d:%02d", totalMins, workingSeconds % 60)
+    }
+
+    private func drawTimeBadge(bodyX: CGFloat, headTopY: CGFloat, bounceY: CGFloat) {
+        let timeText = PetView.timeBadgeText(workingSeconds: workingSeconds, isDesktop: petMode == .desktop)
 
         let font = NSFont.systemFont(ofSize: 8, weight: .semibold)
         let attrs: [NSAttributedString.Key: Any] = [
