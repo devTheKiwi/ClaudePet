@@ -556,12 +556,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateSessionTimes() {
         for (id, session) in sessions {
             if id == "desktop" {
-                // Desktop: 켜진 시점부터 계속 카운트
-                if let start = desktopStartTime {
-                    let secs = Int(Date().timeIntervalSince(start))
-                    sessions[id]?.petWindow.petView.workingSeconds = secs
-                    sessions[id]?.petWindow.petView.showTimer = showTimerEnabled
-                }
+                // Desktop: 메뉴의 "오늘 총 작업"과 같은 값(오늘 누적 작업 분)을 보여 준다
+                sessions[id]?.petWindow.petView.workingSeconds = timeTracker.todayTotalMinutes() * 60
+                sessions[id]?.petWindow.petView.showTimer = showTimerEnabled
                 continue
             }
 
@@ -765,8 +762,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             desktopStartTime = nil
         } else if isRunning, let session = sessions[desktopId], let start = desktopStartTime {
             // Desktop 실행 중 → 시간 업데이트 + 30분 알림
+            // 배지는 오늘 총 작업 시간, secs(Desktop 켠 뒤 흐른 시간)는 30분 알림에만 쓴다
             let secs = Int(Date().timeIntervalSince(start))
-            session.petWindow.petView.workingSeconds = secs
+            session.petWindow.petView.workingSeconds = timeTracker.todayTotalMinutes() * 60
             session.petWindow.petView.showTimer = showTimerEnabled
 
             // 30분마다 알림
