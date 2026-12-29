@@ -1144,11 +1144,15 @@ class PetView: NSView {
 
     // MARK: - Time Badge
 
-    /// 시간 뱃지 문자열 — 메인 펫(Desktop)은 오늘 총 작업을 "H:MM", 세션 펫은 작업 시간을 "MM:SS"
+    /// 시간 뱃지 문자열 — 메인 펫(Desktop)은 오늘 총 작업을 "1h 15m", 세션 펫은 작업 시간을 "MM:SS"
+    /// 세션 펫의 "01:15"(1분 15초)와 헷갈리지 않게 단위를 붙인다. 10시간부터는 칸이 좁아 띄어쓰기를 뺀다
     static func timeBadgeText(workingSeconds: Int, isDesktop: Bool) -> String {
         let totalMins = workingSeconds / 60
         if isDesktop {
-            return String(format: "%d:%02d", totalMins / 60, totalMins % 60)
+            let hours = totalMins / 60, mins = totalMins % 60
+            if hours == 0 { return "\(mins)m" }
+            if mins == 0 { return "\(hours)h" }
+            return hours < 10 ? "\(hours)h \(mins)m" : "\(hours)h\(mins)m"
         }
         return String(format: "%02d:%02d", totalMins, workingSeconds % 60)
     }
@@ -1163,7 +1167,8 @@ class PetView: NSView {
         ]
         let textSize = (timeText as NSString).size(withAttributes: attrs)
 
-        let badgeWidth = textSize.width + 8
+        // 뱃지는 왼쪽으로 늘어난다 — 글자가 길면 좌우 여백을 줄여 펫 창 왼쪽에서 잘리지 않게 한다
+        let badgeWidth = min(textSize.width + 8, bodyX + 9.5)
         let badgeHeight = textSize.height + 4
         let badgeX = bodyX - badgeWidth + 10
         let badgeY = headTopY + bounceY - 2
@@ -1185,7 +1190,7 @@ class PetView: NSView {
         badge.stroke()
 
         // 텍스트
-        (timeText as NSString).draw(at: NSPoint(x: badgeX + 4, y: badgeY + 2), withAttributes: attrs)
+        (timeText as NSString).draw(at: NSPoint(x: badgeX + (badgeWidth - textSize.width) / 2, y: badgeY + 2), withAttributes: attrs)
     }
 
     // MARK: - Glasses (Desktop Mode)
