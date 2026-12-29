@@ -276,6 +276,8 @@ class PetView: NSView {
     }
     /// 꽃잎·비눗방울·낙엽·눈을 같이 그릴지 (크게 찍을 때는 색종이가 대신해서 뺀다)
     var showsParticles = true
+    /// 윙크: 왼쪽 눈이 감긴 정도 (0 = 뜸, 1 = 감음)
+    var wink: CGFloat = 0
 
     /// 땅(baseY)에서 돋은 싹: 줄기 하나와 잎 두 장. scale 0~1.
     private func drawSprout(_ context: CGContext, centerX: CGFloat, groundY: CGFloat, scale: CGFloat) {
@@ -572,7 +574,7 @@ class PetView: NSView {
         let rightEyeX = centerX + 3
 
         eyeWhite.setFill()
-        NSBezierPath(ovalIn: NSRect(x: leftEyeX, y: eyeY, width: 7, height: 8)).fill()
+        if wink == 0 { NSBezierPath(ovalIn: NSRect(x: leftEyeX, y: eyeY, width: 7, height: 8)).fill() }
         NSBezierPath(ovalIn: NSRect(x: rightEyeX, y: eyeY, width: 7, height: 8)).fill()
 
         // 동공
@@ -584,8 +586,9 @@ class PetView: NSView {
         default: pupilDx = sin(animationFrame * 0.1) * 1
         }
 
-        NSBezierPath(ovalIn: NSRect(x: leftEyeX + 2 + pupilDx, y: eyeY + 2.5, width: 3.5, height: 3.5)).fill()
+        if wink == 0 { NSBezierPath(ovalIn: NSRect(x: leftEyeX + 2 + pupilDx, y: eyeY + 2.5, width: 3.5, height: 3.5)).fill() }
         NSBezierPath(ovalIn: NSRect(x: rightEyeX + 2 + pupilDx, y: eyeY + 2.5, width: 3.5, height: 3.5)).fill()
+        if wink > 0 { drawWink(eyeX: leftEyeX, eyeY: eyeY, pupilDx: pupilDx) }
 
         // === 겨울: 루돌프 빨간 코 / 세션 펫 볼터치 ===
         if isRudolph {
@@ -631,6 +634,28 @@ class PetView: NSView {
         if petMode == .desktop {
             drawCoffee(centerX: centerX, bodyY: bodyY, bounceY: bounceY)
         }
+    }
+
+    // MARK: - Wink
+
+    /// 감기는 눈: 흰자와 동공이 납작해지다가, 다 감기면 동공 색 둥근 선(◠) 하나가 된다
+    private func drawWink(eyeX: CGFloat, eyeY: CGFloat, pupilDx: CGFloat) {
+        guard wink < 0.75 else {
+            let lid = NSBezierPath()
+            lid.lineWidth = 1.9
+            lid.lineCapStyle = .round
+            lid.move(to: NSPoint(x: eyeX + 0.1, y: eyeY + 2.4))
+            lid.curve(to: NSPoint(x: eyeX + 6.9, y: eyeY + 2.4), controlPoint1: NSPoint(x: eyeX + 1.5, y: eyeY + 6.6), controlPoint2: NSPoint(x: eyeX + 5.5, y: eyeY + 6.6))
+            pupilColor.setStroke()
+            lid.stroke()
+            return
+        }
+        let open = 1 - wink, middle = eyeY + 3.6
+        func flat(_ rect: NSRect) -> NSRect { NSRect(x: rect.minX, y: middle + (rect.minY - middle) * open, width: rect.width, height: rect.height * open) }
+        eyeWhite.setFill()
+        NSBezierPath(ovalIn: flat(NSRect(x: eyeX, y: eyeY, width: 7, height: 8))).fill()
+        pupilColor.setFill()
+        NSBezierPath(ovalIn: flat(NSRect(x: eyeX + 2 + pupilDx, y: eyeY + 2.5, width: 3.5, height: 3.5))).fill()
     }
 
     // MARK: - Autumn Skin

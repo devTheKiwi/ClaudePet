@@ -231,6 +231,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(NSMenuItem.separator())
         settingsMenuItems().forEach { menu.addItem($0) }
         menu.addItem(NSMenuItem.separator())
+        if let replay = giftReplayItem() {
+            menu.addItem(replay)
+            menu.addItem(NSMenuItem.separator())
+        }
 
         // 업데이트 있으면 메뉴바 메뉴에도 실행 항목 노출 (배지 보고 아이콘 눌렀을 때 헤매지 않게)
         if updateChecker.updateAvailable, let ver = updateChecker.latestVersion {
@@ -363,6 +367,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         langItem.submenu = langMenu
 
         return [timerToggle, skinItem, langItem, placementMenuItem(), idleHideMenuItem()]
+    }
+
+    // MARK: - 연말 선물
+
+    /// 선물을 열어 본 다음부터 새해 전까지만 나온다 (NewYear.swift). 펫 우클릭 메뉴에서는 그 펫이 주인공이 된다
+    private func giftReplayItem(sessionId: String? = nil) -> NSMenuItem? {
+        guard newYearParty.canReplay else { return nil }
+        let item = NSMenuItem(title: L10n.menuGiftReplay, action: #selector(replayGift(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = sessionId
+        return item
+    }
+
+    @objc private func replayGift(_ sender: NSMenuItem) {
+        let hero = (sender.representedObject as? String).flatMap { sessions[$0]?.petWindow }
+        newYearParty.replay(hero: hero, pets: Array(sessions.values))
     }
 
     // MARK: - Idle Hide
@@ -1052,6 +1072,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         settingsMenuItems().forEach { menu.addItem($0) }
 
         menu.addItem(NSMenuItem.separator())
+        if let replay = giftReplayItem(sessionId: sessionId) {
+            menu.addItem(replay)
+            menu.addItem(NSMenuItem.separator())
+        }
 
         if updateChecker.updateAvailable, let ver = updateChecker.latestVersion {
             let updateItem = NSMenuItem(title: "🎉 v\(ver) \(L10n.menuUpdate)", action: #selector(runUpdate), keyEquivalent: "")
