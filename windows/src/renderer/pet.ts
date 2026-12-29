@@ -1249,17 +1249,33 @@ function updateAndDrawSnow(): void {
 
 // ===== Time Badge (텍스트, 일반 좌표계로 그림) =====
 
-function drawTimeBadge(bodyX: number, headTopY: number, bounceY: number): void {
+/**
+ * 시간 뱃지 문자열 — 메인 펫(Desktop)은 오늘 총 작업을 "1h 15m", 세션 펫은 작업 시간을 "MM:SS"
+ * 세션 펫의 "01:15"(1분 15초)와 헷갈리지 않게 단위를 붙인다. 10시간부터는 칸이 좁아 띄어쓰기를 뺀다
+ */
+function timeBadgeText(): string {
   const totalMins = Math.floor(workingSeconds / 60);
+  if (petMode === 'desktop') {
+    const hours = Math.floor(totalMins / 60);
+    const mins = totalMins % 60;
+    if (hours === 0) return `${mins}m`;
+    if (mins === 0) return `${hours}h`;
+    return hours < 10 ? `${hours}h ${mins}m` : `${hours}h${mins}m`;
+  }
   const secs = workingSeconds % 60;
-  const timeText = `${String(totalMins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  return `${String(totalMins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function drawTimeBadge(bodyX: number, headTopY: number, bounceY: number): void {
+  const timeText = timeBadgeText();
 
   ctx.font = '600 8px -apple-system, "Segoe UI", system-ui, sans-serif';
   const textMetrics = ctx.measureText(timeText);
   const textWidth = textMetrics.width;
   const textHeight = 10;
 
-  const badgeWidth = textWidth + 8;
+  // 뱃지는 왼쪽으로 늘어난다 — 글자가 길면 좌우 여백을 줄여 펫 창 왼쪽에서 잘리지 않게 한다
+  const badgeWidth = Math.min(textWidth + 8, bodyX + 9.5);
   const badgeHeight = textHeight + 4;
   // Cocoa coords → canvas coords flip
   const badgeXLogical = bodyX - badgeWidth + 10;
@@ -1289,5 +1305,5 @@ function drawTimeBadge(bodyX: number, headTopY: number, bounceY: number): void {
   // 텍스트
   ctx.fillStyle = 'rgb(89, 89, 89)';
   ctx.textBaseline = 'top';
-  ctx.fillText(timeText, badgeXCanvas + 4, badgeYCanvas + 2);
+  ctx.fillText(timeText, badgeXCanvas + (badgeWidth - textWidth) / 2, badgeYCanvas + 2);
 }

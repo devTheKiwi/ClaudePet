@@ -360,7 +360,8 @@ export class App {
       if (session) {
         const secs = Math.floor((Date.now() - this.desktopStartTime) / 1000);
         session.workingSeconds = secs;
-        session.petWindow.sendState({ workingSeconds: secs });
+        // 뱃지는 메뉴의 "오늘 총 작업"과 같은 값을 보여 준다. secs(켠 뒤 흐른 시간)는 메뉴와 30분 알림에만 쓴다
+        session.petWindow.sendState({ workingSeconds: this.timeTracker.todayTotalMinutes() * 60 });
 
         const mins = Math.floor(secs / 60);
         if (mins > 0 && mins % 30 === 0 && secs % 60 < 3) {
