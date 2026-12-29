@@ -35,6 +35,9 @@ export class ClaudeMonitor {
   private desktopCheckedAt = 0;
   private desktopChecking = false;
 
+  /** 세션별 직전 상태. SubagentStop 은 상태를 바꾸지 않고 이 값을 잇는다. */
+  private lastStatus = new Map<string, ClaudeStatus>();
+
   constructor() {
     this.tmpDir = os.tmpdir();
   }
@@ -52,9 +55,12 @@ export class ClaudeMonitor {
     }
 
     const now = Math.floor(Date.now() / 1000);
+    const onDisk = new Set<string>(); // 상태 파일이 남아 있는 세션 (훅이 쓰는 중이라 못 읽은 파일도 포함)
 
     for (const dirent of files) {
       const file = dirent.name;
+      const fileId = file.slice('claudepet-'.length, -'.json'.length);
+      onDisk.add(fileId);
 
       const filePath = path.join(this.tmpDir, file);
       let data: any;
@@ -87,6 +93,7 @@ export class ClaudeMonitor {
         try {
           fs.unlinkSync(filePath);
         } catch {}
+        onDisk.delete(fileId);
         continue;
       }
 
@@ -98,8 +105,13 @@ export class ClaudeMonitor {
         case 'UserPromptSubmit':
         case 'PreToolUse':
         case 'PostToolUse':
-        case 'SubagentStop':
           status = 'working';
+          break;
+        case 'SubagentStop':
+          // 하위 작업 하나가 끝났을 뿐이라 상태를 바꾸지 않는다. 답을 마친 Stop 뒤에 늦게 오면 끝난 세션이
+          // '작업 중'으로 되돌아가 작업시간까지 계속 쌓였다. (맥 버전 ClaudeMonitor.swift 와 같은 규칙)
+          // 직전 상태를 모르면(앱을 막 켠 때) 쉬는 중으로 본다.
+          status = this.lastStatus.get(sessionId) ?? 'idle';
           break;
         case 'Stop':
           status = 'idle';
@@ -115,7 +127,13 @@ export class ClaudeMonitor {
           break;
       }
 
+      this.lastStatus.set(sessionId, status);
       sessions.push({ sessionId, status, cwd, tool, timestamp: ts });
+    }
+
+    // 상태 파일이 사라진 세션은 잊는다
+    for (const id of this.lastStatus.keys()) {
+      if (!onDisk.has(id)) this.lastStatus.delete(id);
     }
 
     return sessions;
