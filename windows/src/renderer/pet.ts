@@ -59,10 +59,11 @@ const PUPIL_COLOR = 'rgb(38, 38, 38)';
 
 // ===== State =====
 
-const canvas = document.getElementById('pet') as HTMLCanvasElement;
-const ctx = canvas.getContext('2d')!;
-const W = canvas.width;
-const H = canvas.height;
+// 펫 창(pet.html)에서는 #pet 에 그린다. 연말 선물 장면(newyear.ts)은 #pet 없이 이 그림만 빌려 쓴다 (drawBigPet).
+const canvas = document.getElementById('pet') as HTMLCanvasElement | null;
+let ctx = canvas?.getContext('2d') as CanvasRenderingContext2D;
+const W = 96;
+const H = 64;
 
 let colorIndex = 0;
 let color: PetColor = PALETTE[0];
@@ -74,6 +75,8 @@ let winterHat: WinterHat = 'santa';
 let workingSeconds = 0;
 let showTimer = true;
 let animationFrame = 0;
+let showsParticles = true;   // 꽃잎·비눗방울·낙엽·눈을 같이 그릴지 (크게 찍을 때는 색종이가 대신해서 뺀다)
+let wink = 0;                // 윙크: 왼쪽 눈이 감긴 정도 (0 = 뜸, 1 = 감음)
 
 // 봄 에디션 파티클
 const petals: Petal[] = [];
@@ -102,6 +105,7 @@ declare global {
     petBridge: {
       onState: (cb: (data: PetStateUpdate) => void) => void;
       onSetState: (cb: (newState: PetState) => void) => void;
+      onStage: (cb: (kind: 'enter' | 'exit') => void) => void;
       moveBy: (dx: number) => void;
       dragBy: (dx: number, dy: number) => void;
       dragEnd: () => void;
@@ -139,6 +143,8 @@ if (window.petBridge) {
   window.petBridge.onSetState((newState) => {
     setPetState(newState);
   });
+
+  window.petBridge.onStage((kind) => playStage(kind));
 }
 
 // ===== Mouse Events =====
@@ -155,7 +161,7 @@ let dragAccumDx = 0;
 let dragAccumDy = 0;
 const DRAG_THRESHOLD = 4;
 
-canvas.addEventListener('mousedown', (e) => {
+canvas?.addEventListener('mousedown', (e) => {
   if (e.button === 2) {
     // 우클릭
     window.petBridge?.onRightClick(e.screenX, e.screenY);
@@ -169,7 +175,7 @@ canvas.addEventListener('mousedown', (e) => {
   }
 });
 
-canvas.addEventListener('mousemove', (e) => {
+canvas?.addEventListener('mousemove', (e) => {
   if (mouseDownAt === 0) return;
   // movementX/Y 는 마지막 mousemove 이후 이동량
   dragAccumDx += e.movementX;
@@ -208,7 +214,7 @@ window.addEventListener('mouseup', (e) => {
   isDragging = false;
 });
 
-canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas?.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ===== Behavior Logic (PetView 행동 로직 포팅) =====
 
@@ -250,11 +256,18 @@ function pickRandomBehavior(): void {
 
 // ===== Animation Loop (15 FPS, Swift 와 동일) =====
 
-setInterval(tick, 1000 / 15);
-scheduleBehavior();
+if (canvas) {
+  setInterval(tick, 1000 / 15);
+  scheduleBehavior();
+}
 
 function tick(): void {
   animationFrame++;
+
+  // 등장·퇴장 중(과 솟아난 뒤 잠깐)에는 걷지 않는다
+  if (stage || performance.now() < holdUntil) {
+    if (state === 'walkingLeft' || state === 'walkingRight') state = 'idle';
+  }
 
   // 1·2px 번갈아 걷기 (평균 1.5). 1.5 를 보내면 메인의 Math.round 가 오른쪽 2·왼쪽 1 로 바꿔 한쪽으로 쏠렸다.
   const step = animationFrame % 2 === 0 ? 1 : 2;
@@ -267,6 +280,117 @@ function tick(): void {
   draw();
 }
 
+// ===== 등장·퇴장 (PetView.playEnter / playExit 포팅) =====
+//
+// 연말 선물 장면이 도는 동안 바탕화면 펫은 땅속에 들어가 있는다. 창 아래로 내려간 부분은 잘려서 땅속으로 들어가는 것처럼 보인다.
+
+let stage: { kind: 'enter' | 'exit' } | null = null;
+let stageOffset = 0;   // 위로 +, 아래(땅속)로 -
+let sproutScale = 0;   // 0 = 싹 없음, 1 = 다 자람
+let holdUntil = 0;
+
+function playStage(kind: 'enter' | 'exit'): void {
+  const mine = { kind };
+  stage = mine;
+  const since = performance.now();
+  const step = (): void => {
+    if (stage !== mine) return;
+    const t = Math.min(1, (performance.now() - since) / 1400);
+    if (kind === 'exit') {
+      if (t < 0.2) stageOffset = 8 * Math.sin((t / 0.2) * Math.PI);          // 살짝 뛰기
+      else if (t < 0.55) stageOffset = -H * ((t - 0.2) / 0.35) ** 2;         // 땅속으로(가속)
+      else stageOffset = -H;
+      const k = (t - 0.5) / 0.5;                                             // 그 자리에 싹이 돋았다가 시듦
+      sproutScale = k < 0 ? 0 : k < 0.4 ? k / 0.4 : Math.max(0, 1 - (k - 0.4) / 0.6);
+    } else if (t < 0.45) {                                                   // 싹이 돋아 자람(살짝 넘쳤다 자리잡기)
+      const k = t / 0.45;
+      sproutScale = Math.min(1.08, k * 1.2) - Math.max(0, k - 0.85) * 0.5;
+      stageOffset = -H;
+    } else if (t < 0.8) {                                                    // 감자가 솟아오름(감속), 싹은 사라짐
+      const k = (t - 0.45) / 0.35;
+      sproutScale = Math.max(0, 1 - k * 1.5);
+      stageOffset = -H * (1 - k) ** 2 + 6 * k;
+    } else {                                                                 // 6px 위에서 제자리로 튕겨 내려앉기
+      sproutScale = 0;
+      stageOffset = 6 * Math.cos((((t - 0.8) / 0.2) * Math.PI) / 2);
+    }
+    draw();
+    if (t < 1) {
+      requestAnimationFrame(step);
+    } else if (kind === 'enter') {   // 퇴장은 다시 나올 때까지 땅속에 그대로 있는다
+      stage = null;
+      stageOffset = 0;
+      holdUntil = performance.now() + 800;
+    }
+  };
+  step();
+}
+
+/** 땅에서 돋은 싹: 줄기 하나와 잎 두 장 */
+function drawSprout(scale: number): void {
+  if (scale <= 0.01) return;
+  ctx.save();
+  ctx.translate(W / 2, H - 4);
+  ctx.scale(scale, scale);
+  // 흙 둔덕
+  ctx.fillStyle = 'rgb(115, 82, 51)';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 10, 3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // 줄기
+  ctx.strokeStyle = 'rgb(61, 140, 61)';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, -1);
+  ctx.quadraticCurveTo(2, -7, 0, -14);
+  ctx.stroke();
+  // 잎 두 장
+  ctx.fillStyle = 'rgb(92, 184, 84)';
+  for (const dir of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(0, -13);
+    ctx.quadraticCurveTo(dir * 3, -21, dir * 10, -18);
+    ctx.quadraticCurveTo(dir * 7, -11, 0, -13);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ===== 크게 찍기 (연말 선물 장면) =====
+
+export interface PetLook {
+  color: number;
+  mode: PetMode;
+  hat: WinterHat;
+  skin: PetSkin;
+}
+
+export const BODY_COLORS = PALETTE.map((c) => c.body);
+
+/**
+ * 바탕화면 펫과 같은 그림을 다른 캔버스에 원하는 순간의 모습으로 그린다.
+ * 좌표는 펫 창 그대로(가로 가운데 48, 발끝 60)이고, 크기와 자리는 부르는 쪽이 target 에 맞춰 둔다.
+ */
+export function drawBigPet(target: CanvasRenderingContext2D, look: PetLook, frame: number, winkAmount: number): void {
+  ctx = target;
+  color = PALETTE[look.color] || PALETTE[0];
+  petMode = look.mode;
+  winterHat = look.hat;
+  skin = look.skin;
+  state = 'happy';
+  animationFrame = frame;
+  wink = winkAmount;
+  showTimer = false;
+  showsParticles = false;
+  drawPet();
+}
+
+export function drawBigSprout(target: CanvasRenderingContext2D, scale: number): void {
+  ctx = target;
+  drawSprout(scale);
+}
+
 // ===== Drawing (PetView.draw 1:1 포팅) =====
 
 function draw(): void {
@@ -276,6 +400,15 @@ function draw(): void {
   ctx.clearRect(0, 0, W, H);
   ctx.restore();
 
+  drawSprout(sproutScale);
+  if (stageOffset <= -H) return;   // 땅속
+  ctx.save();
+  ctx.translate(0, -stageOffset);
+  drawPet();
+  ctx.restore();
+}
+
+function drawPet(): void {
   // Cocoa 좌표계로 뒤집기 (origin = bottom-left, y축 위로)
   ctx.save();
   ctx.translate(0, H);
@@ -362,7 +495,7 @@ function draw(): void {
   const rightEyeX = centerX + 3;
 
   ctx.fillStyle = EYE_WHITE;
-  fillEllipse(leftEyeX, eyeY, 7, 8);
+  if (wink === 0) fillEllipse(leftEyeX, eyeY, 7, 8);
   fillEllipse(rightEyeX, eyeY, 7, 8);
 
   // 동공
@@ -372,7 +505,7 @@ function draw(): void {
   else if (state === 'walkingRight') pupilDx = 1.5;
   else pupilDx = Math.sin(animationFrame * 0.1) * 1;
 
-  fillEllipse(leftEyeX + 2 + pupilDx, eyeY + 2.5, 3.5, 3.5);
+  if (wink === 0) fillEllipse(leftEyeX + 2 + pupilDx, eyeY + 2.5, 3.5, 3.5);
   fillEllipse(rightEyeX + 2 + pupilDx, eyeY + 2.5, 3.5, 3.5);
 
   // === 겨울: 루돌프 빨간 코 / 세션 펫 볼터치 ===
@@ -383,6 +516,7 @@ function draw(): void {
   if (petMode === 'desktop' && !isRudolph) {
     drawGlasses(centerX, leftEyeX, rightEyeX, eyeY);
   }
+  if (wink > 0) drawWink(leftEyeX, eyeY, pupilDx);   // 안경알에 흐려지지 않게 안경 다음에
 
   // === 작업 중 이펙트 ===
   if (claudeStatus === 'working') {
@@ -392,22 +526,22 @@ function draw(): void {
   // === 봄 스킨 악세서리 ===
   if (skin === 'spring') {
     drawSpringAccessory(centerX, headY + headHeight, bounceY);
-    updateAndDrawPetals();
+    if (showsParticles) updateAndDrawPetals();
   }
   // === 여름 스킨 악세서리 ===
   if (skin === 'summer') {
     drawSummerAccessory(centerX, bodyY, headY + headHeight);
-    updateAndDrawBubbles();
+    if (showsParticles) updateAndDrawBubbles();
   }
   // === 가을 스킨 악세서리 ===
   if (skin === 'autumn') {
     drawAutumnAccessory(centerX, bodyY, headY + headHeight);
-    updateAndDrawLeaves();
+    if (showsParticles) updateAndDrawLeaves();
   }
   // === 겨울 스킨 악세서리 ===
   if (skin === 'winter') {
     drawWinterAccessory(centerX, bodyY, headY + headHeight);
-    updateAndDrawSnow();
+    if (showsParticles) updateAndDrawSnow();
   }
 
   // === Desktop 모드: 커피잔 (맨 앞 — 스킨 장식 다음에 그려야 목도리·튜브에 안 가려진다) ===
@@ -421,6 +555,31 @@ function draw(): void {
   if (showTimer && workingSeconds > 0) {
     drawTimeBadge(bodyX, headY + headHeight, bounceY);
   }
+}
+
+// ===== Wink =====
+
+/** 감기는 눈: 흰자와 동공이 납작해지다가, 다 감기면 동공 색 둥근 선(◠) 하나가 된다 */
+function drawWink(eyeX: number, eyeY: number, pupilDx: number): void {
+  if (wink >= 0.75) {
+    ctx.save();
+    ctx.strokeStyle = PUPIL_COLOR;
+    ctx.lineWidth = 1.9;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(eyeX + 0.1, eyeY + 2.4);
+    ctx.bezierCurveTo(eyeX + 1.5, eyeY + 6.6, eyeX + 5.5, eyeY + 6.6, eyeX + 6.9, eyeY + 2.4);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+  const open = 1 - wink;
+  const middle = eyeY + 3.6;
+  const flat = (x: number, y: number, w: number, h: number): void => fillEllipse(x, middle + (y - middle) * open, w, h * open);
+  ctx.fillStyle = EYE_WHITE;
+  flat(eyeX, eyeY, 7, 8);
+  ctx.fillStyle = PUPIL_COLOR;
+  flat(eyeX + 2 + pupilDx, eyeY + 2.5, 3.5, 3.5);
 }
 
 // ===== Helper: rounded rect / ellipse =====

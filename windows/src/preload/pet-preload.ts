@@ -7,6 +7,9 @@ contextBridge.exposeInMainWorld('petBridge', {
   onSetState: (cb: (state: any) => void) => {
     ipcRenderer.on('pet:set-state', (_e, state) => cb(state));
   },
+  onStage: (cb: (kind: 'enter' | 'exit') => void) => {
+    ipcRenderer.on('pet:stage', (_e, kind) => cb(kind));
+  },
   moveBy: (dx: number) => {
     ipcRenderer.send('pet:move-by', dx);
   },

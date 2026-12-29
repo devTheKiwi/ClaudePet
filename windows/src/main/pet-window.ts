@@ -92,6 +92,12 @@ export class PetWindow {
     this.window.webContents.send('pet:set-state', state);
   }
 
+  /** 땅속으로 들어가거나(exit) 도로 솟아난다(enter) — 연말 선물 장면이 도는 동안 */
+  playStage(kind: 'enter' | 'exit'): void {
+    if (this.window.isDestroyed()) return;
+    this.window.webContents.send('pet:stage', kind);
+  }
+
   /** 위치 이동 (렌더러에서 dx 받았을 때) */
   moveBy(dx: number): void {
     if (this.window.isDestroyed()) return;

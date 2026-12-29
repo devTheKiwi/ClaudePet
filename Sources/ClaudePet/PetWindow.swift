@@ -588,7 +588,6 @@ class PetView: NSView {
 
         if wink == 0 { NSBezierPath(ovalIn: NSRect(x: leftEyeX + 2 + pupilDx, y: eyeY + 2.5, width: 3.5, height: 3.5)).fill() }
         NSBezierPath(ovalIn: NSRect(x: rightEyeX + 2 + pupilDx, y: eyeY + 2.5, width: 3.5, height: 3.5)).fill()
-        if wink > 0 { drawWink(eyeX: leftEyeX, eyeY: eyeY, pupilDx: pupilDx) }
 
         // === 겨울: 루돌프 빨간 코 / 세션 펫 볼터치 ===
         if isRudolph {
@@ -601,6 +600,7 @@ class PetView: NSView {
         if petMode == .desktop && !isRudolph {
             drawGlasses(centerX: centerX, leftEyeX: leftEyeX, rightEyeX: rightEyeX, eyeY: eyeY)
         }
+        if wink > 0 { drawWink(eyeX: leftEyeX, eyeY: eyeY, pupilDx: pupilDx) }   // 안경알에 흐려지지 않게 안경 다음에
 
         // === 작업 중 이펙트 ===
         if claudeStatus == .working {

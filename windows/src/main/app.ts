@@ -14,6 +14,7 @@ import { UpdateChecker } from './update-checker';
 import { HookSetup } from './hook-setup';
 import * as S from './strings';
 import { WinterHat, nextWinterHat } from './winter-hat';
+import { NewYearParty } from './newyear';
 
 interface PetSession {
   petWindow: PetWindow;
@@ -38,6 +39,7 @@ export class App {
   private timeTracker = new TimeTracker();
   private settings = new UserSettings();
   private updateChecker = new UpdateChecker();
+  private newYearParty = new NewYearParty(this.settings);
   private tray!: TrayManager;
   private lastTokenMilestone = 0;
   private lastMilestoneDate = '';
@@ -49,6 +51,7 @@ export class App {
     this.tray = new TrayManager(this.updateChecker.currentVersion);
     this.tray.onQuit = () => this.quit();
     this.tray.onUpdate = () => this.updateChecker.runUpdate();
+    this.tray.onReplayGift = () => this.newYearParty.replay(this.sessions.values());
 
     // 첫 실행이면 자동 시작 기본 활성화
     if (this.settings.isFirstRun()) {
@@ -258,7 +261,7 @@ export class App {
 
     // 트레이 갱신 (업데이트 있으면 배지 + 메뉴 항목)
     const updateVer = this.updateChecker.updateAvailable ? this.updateChecker.latestVersion : null;
-    this.tray.rebuildMenu(this.snapshotForTray(), updateVer);
+    this.tray.rebuildMenu(this.snapshotForTray(), updateVer, this.newYearParty.canReplay());
   }
 
   private snapshotForTray(): TraySessionEntry[] {
@@ -439,6 +442,7 @@ export class App {
       const center = session.petWindow.getCenter();
       session.bubble.updatePosition(center.x, center.y - 4);
     }
+    this.newYearParty.tick(this.sessions.values());
   }
 
   // ======================================================================
@@ -667,6 +671,15 @@ export class App {
 
     menu.append(new MenuItem({ type: 'separator' }));
 
+    // 연말 선물을 열어 본 다음부터 새해 전까지만. 우클릭한 펫이 주인공이 된다
+    if (this.newYearParty.canReplay()) {
+      menu.append(new MenuItem({
+        label: S.menuGiftReplay,
+        click: () => this.newYearParty.replay(this.sessions.values(), session.petWindow),
+      }));
+      menu.append(new MenuItem({ type: 'separator' }));
+    }
+
     if (this.updateChecker.updateAvailable && this.updateChecker.latestVersion) {
       menu.append(new MenuItem({
         label: `🎉 v${this.updateChecker.latestVersion} ${S.menuUpdate}`,
@@ -718,6 +731,7 @@ export class App {
   // ======================================================================
 
   quit(): void {
+    this.newYearParty.destroy();
     for (const s of this.sessions.values()) {
       s.petWindow.destroy();
       s.bubble.destroy();

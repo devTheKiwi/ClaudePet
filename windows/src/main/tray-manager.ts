@@ -18,6 +18,7 @@ export class TrayManager {
   public readonly tray: Tray;
   public onQuit: (() => void) | null = null;
   public onUpdate: (() => void) | null = null;
+  public onReplayGift: (() => void) | null = null;
   private readonly version: string;
   private badgeOn = false;
 
@@ -29,7 +30,7 @@ export class TrayManager {
     this.rebuildMenu([], null);
   }
 
-  rebuildMenu(sessions: TraySessionEntry[], updateVersion: string | null): void {
+  rebuildMenu(sessions: TraySessionEntry[], updateVersion: string | null, canReplayGift = false): void {
     // 트레이 아이콘 배지 — 업데이트 있으면 우상단 점 (메뉴 안 열어도 항상 보임)
     const wantBadge = updateVersion !== null;
     if (wantBadge !== this.badgeOn) {
@@ -57,6 +58,12 @@ export class TrayManager {
     }
 
     menu.append(new MenuItem({ type: 'separator' }));
+
+    // 연말 선물을 열어 본 다음부터 새해 전까지만 (newyear.ts)
+    if (canReplayGift) {
+      menu.append(new MenuItem({ label: S.menuGiftReplay, click: () => this.onReplayGift?.() }));
+      menu.append(new MenuItem({ type: 'separator' }));
+    }
 
     // 업데이트 있으면 트레이 메뉴에도 실행 항목 (배지 보고 트레이 눌렀을 때 헤매지 않게)
     if (updateVersion !== null) {
