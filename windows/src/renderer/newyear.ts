@@ -10,11 +10,13 @@ import { BODY_COLORS, drawBigPet, drawBigSprout, PetLook } from './pet.js';
 import { BOX_SCALE, drawBox, drawHeart, drawLid, LID_Y, ShowRequest } from './newyear-art.js';
 import { Light, makeLight } from './newyear-light.js';
 
-export const LENGTH = 7.6;
-const STILL_AT = 4.25;      // "애니메이션 효과"를 끈 사람에겐 이 한 장면만
-const STILL_LENGTH = 4;     // 잠깐 보여 준다
-// 윙크하는 때. 주인공은 뛰던 발이 땅에 닿는 순간(일곱 번째) 멈춰 서서 윙크하고, 끝나면 이어서 뛴다
-const WINK_AT = (7 * Math.PI) / 0.4 / 15;
+export const LENGTH = 8.8;
+const STILLS = [3.5, 5.85];   // "애니메이션 효과"를 끈 사람에겐 올해 한 장면, 내년 한 장면만
+const STILL_EACH = 2.8;
+/** 뛰던 주인공의 발이 n 번째로 땅에 닿는 때. 짝수 번째가 크게 뛰었다 내려오는 순간이다 */
+const landing = (n: number): number => (n * Math.PI) / 0.4 / 15;
+const CHANGE_AT = landing(8);   // 쿵 내려오면 2026 이 2027 로, 올해 인사가 내년 인사로 바뀐다
+const WINK_AT = landing(10);    // 멈춰 서서 윙크하고, 끝나면 이어서 뛴다
 const WINK_FOR = 1.1;
 
 const TURN = Math.PI * 2;
@@ -25,8 +27,8 @@ const pop = (k: number): number => 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2;
 
 // ===== 장면에 놓을 것들 (NewYear.swift 와 같은 순서로 뽑아야 같은 자리에 놓인다) =====
 
-interface Dot { x: number; y: number; delay: number; phase: number; fallAt: number; drift: number }
-interface Digit { at: number; x: number; y: number; from: number; color: number; dots: Dot[] }
+interface Dot { x: number; y: number; delay: number; phase: number; fallAt: number; drift: number; next: [number, number] | null }
+interface Digit { at: number; x: number; y: number; from: number; color: number; changes: boolean; dots: Dot[] }
 interface Spark { angle: number; speed: number; life: number }
 interface Burst { x: number; y: number; at: number; radius: number; kind: 'peony' | 'ring' | 'willow'; color: number; inner: number; sparks: Spark[] }
 interface Scrap {
@@ -39,7 +41,7 @@ const PAPER = [[255, 205, 96], [255, 122, 132], [110, 226, 214], [190, 152, 255]
 const PAPER_FRONT = PAPER.map((rgb) => `rgb(${rgb})`);
 const PAPER_BACK = PAPER.map(([r, g, b]) => `rgb(${r * 0.8 + 4}, ${g * 0.8 + 4}, ${b * 0.8 + 12})`);   // 뒷면은 조금 어둡다
 
-/** 2·0·7 을 따라 찍은 점들 (가로 0.62 × 세로 1 칸, 두 줄) */
+/** 2·0·6·7 을 따라 찍은 점들 (가로 0.62 × 세로 1 칸, 두 줄) */
 function outline(digit: number): [number, number][] {
   const line: [number, number][] = [];
   const add = (steps: number, point: (k: number) => [number, number]): void => {
@@ -58,6 +60,9 @@ function outline(digit: number): [number, number][] {
     });
     add(26, bend([0.55, 0.42], [0.42, 0.66], [0.05, 0.96]));
     add(18, (k) => [0.05 + 0.56 * k, 0.96]);
+  } else if (digit === 6) {
+    add(34, bend([0.5, 0.03], [0.1, 0.24], [0.04, 0.68]));
+    add(50, (k) => [0.31 - 0.27 * Math.cos(k * TURN), 0.68 + 0.29 * Math.sin(k * TURN)]);
   } else {
     add(19, (k) => [0.02 + 0.6 * k, 0.04]);
     add(34, bend([0.62, 0.04], [0.36, 0.42], [0.24, 0.98]));
@@ -96,12 +101,18 @@ function makePlan(w: number, h: number) {
   const left = w / 2 - (wide * 4 + gap * 3) / 2;
   const top = h * 0.1;
 
-  const digits: Digit[] = [2, 0, 2, 7].map((number, i) => {
+  const seven = outline(7);
+  const digits: Digit[] = [2, 0, 2, 6].map((number, i) => {
     const x = left + i * (wide + gap);
+    const line = outline(number);
+    const place = ([px, py]: [number, number]): [number, number] => [x + px * tall, top + py * tall];
+    /** 6 의 점이 옮겨 갈 7 의 자리. 6 이 점이 더 많아서, 남는 점은 갈 곳이 없다 */
+    const seat = (n: number): number => Math.floor((n * seven.length) / line.length);
     return {
-      at: 1.3 + i * 0.2, x: x + wide / 2, y: top + tall / 2, from: w / 2 + (i - 1.5) * w * 0.035, color: i,
-      dots: outline(number).map(([px, py]) => ({
-        x: x + px * tall, y: top + py * tall, delay: roll() * 0.1, phase: roll() * TURN, fallAt: 5.35 + roll() * 0.55, drift: roll(-26, 26),
+      at: 1.3 + i * 0.2, x: x + wide / 2, y: top + tall / 2, from: w / 2 + (i - 1.5) * w * 0.035, color: i, changes: number === 6,
+      dots: line.map((point, n) => ({
+        x: place(point)[0], y: place(point)[1], delay: roll() * 0.1, phase: roll() * TURN, fallAt: 6.55 + roll() * 0.55, drift: roll(-26, 26),
+        next: number === 6 && seat(n) !== seat(n - 1) ? place(seven[seat(n)]) : null,
       })),
     };
   });
@@ -109,8 +120,9 @@ function makePlan(w: number, h: number) {
   // 터지는 자리: 가로, 세로, 시각, 크기
   const spots = [
     [0.14, 0.3, 1.05, 1], [0.87, 0.26, 1.6, 1], [0.3, 0.6, 1.95, 0.6], [0.72, 0.56, 2.2, 0.6], [0.22, 0.5, 2.5, 1], [0.8, 0.48, 2.8, 1],
-    [0.06, 0.62, 3.05, 0.65], [0.09, 0.2, 3.3, 1], [0.94, 0.62, 3.45, 0.65], [0.92, 0.4, 3.7, 1], [0.33, 0.62, 3.95, 0.6], [0.2, 0.26, 4.25, 1],
-    [0.68, 0.6, 4.4, 0.6], [0.83, 0.2, 4.6, 1], [0.12, 0.5, 4.95, 1], [0.88, 0.5, 5.2, 1], [0.3, 0.3, 5.45, 0.8], [0.7, 0.28, 5.55, 0.8],
+    [0.06, 0.62, 3.05, 0.65], [0.09, 0.2, 3.3, 1], [0.94, 0.62, 3.45, 0.65], [0.92, 0.4, 3.7, 1], [0.15, 0.26, 4.25, 1.15], [0.86, 0.24, 4.3, 1.15],
+    [0.31, 0.6, 4.5, 0.6], [0.69, 0.6, 4.6, 0.6], [0.07, 0.5, 4.9, 1], [0.93, 0.52, 5.1, 1], [0.2, 0.2, 5.4, 1], [0.8, 0.44, 5.65, 1],
+    [0.34, 0.64, 5.85, 0.6], [0.9, 0.2, 6.05, 1], [0.1, 0.36, 6.3, 1], [0.7, 0.62, 6.45, 0.6], [0.25, 0.42, 6.65, 0.8], [0.78, 0.3, 6.75, 0.8],
   ];
   const bursts: Burst[] = spots.map(([sx, sy, at, big], i) => {
     const kind = (['peony', 'ring', 'willow'] as const)[i % 3];
@@ -127,17 +139,17 @@ function makePlan(w: number, h: number) {
     return { x: sx * w + roll(-12, 12), y: sy * h, at, radius, kind, color: (i * 5 + 1) % 6, inner: (i * 5 + 3) % 6, sparks };
   });
 
-  // 양옆에서 쏘아 올린 색종이 120장 + 위에서 내리는 70장. 다섯에 하나쯤은 꼬마 감자다
+  // 양옆에서 쏘아 올린 색종이 110장, 2027 이 될 때 또 70장 + 위에서 내리는 90장. 다섯에 하나쯤은 꼬마 감자다
   const scraps: Scrap[] = [];
-  for (let i = 0; i < 190; i++) {
-    const thrown = i < 120;
+  for (let i = 0; i < 270; i++) {
+    const thrown = i < 180;
     const fromLeft = i % 2 === 1;
     const size = roll(0.8, 1.25) * unit;
     const x = thrown ? (fromLeft ? -10 : w + 10) : roll() * w;
     const y = thrown ? h * roll(0.78, 0.92) : -24;
     const vx = (fromLeft ? 1 : -1) * roll(0.25, 1.5) * w * 0.9;
     const vy = roll(0.9, 2.35) * h;
-    const at = thrown ? 0.75 + roll() * 0.35 : 1.1 + roll() * 3.6;
+    const at = thrown ? (i < 110 ? 0.75 : CHANGE_AT) + roll() * 0.35 : 1.1 + roll() * 4.8;
     const fall = (roll(95, 190) * h) / 900;
     const sway = roll(8, 30);
     const swaySpeed = roll(1.6, 3.4);
@@ -154,7 +166,8 @@ function makePlan(w: number, h: number) {
 // ===== 장면 =====
 
 type Ctx = CanvasRenderingContext2D;
-interface Letter { picture: HTMLCanvasElement; x: number; left: number; top: number; w: number; h: number }
+interface Letter { edge: HTMLCanvasElement; face: HTMLCanvasElement; x: number; left: number; top: number; w: number; h: number }
+interface Line { letters: Letter[]; size: number; step: number }
 
 const FONT = '-apple-system, "Segoe UI", "Malgun Gothic", system-ui, sans-serif';
 
@@ -162,9 +175,8 @@ export class Scene {
   private readonly ctx: Ctx;
   private readonly light: Light;
   private readonly plan: ReturnType<typeof makePlan>;
-  private readonly letters: Letter[];
-  private readonly wish: Letter;
-  private readonly fontSize: number;
+  private readonly greeting: Line;
+  private readonly wish: Line;
   private readonly petUnit: number;
 
   constructor(private readonly request: ShowRequest, private readonly w: number, private readonly h: number, lightCanvas: HTMLCanvasElement, sceneCanvas: HTMLCanvasElement) {
@@ -180,25 +192,27 @@ export class Scene {
     // 주인공은 화면 높이의 43%, 친구들은 그 절반쯤
     this.petUnit = Math.min((h * 0.43) / 60, (w * 0.37) / 44);
 
-    const base = Math.min(h * 0.082, w * 0.082);
-    this.ctx.font = `900 ${base}px ${FONT}`;
-    this.fontSize = base * Math.min(1, (w * 0.88) / this.ctx.measureText(request.greeting).width);   // 세로 화면에서 긴 영어가 안 잘리게
-    this.letters = this.cut(request.greeting, pixels);
-    this.wish = this.write(request.wish, w / 2, `700 ${this.fontSize * 0.46}px ${FONT}`, '#ffe29a', this.fontSize * 0.1, pixels);
+    this.greeting = this.cut(request.greeting, '#fff', 0.055, pixels);
+    this.wish = this.cut(request.wish, '#ffe08a', 0.0385, pixels);
   }
 
-  /** 한 글자씩 튀어나올 수 있게 따로 찍어 둔다 */
-  private cut(text: string, pixels: number): Letter[] {
-    const font = `900 ${this.fontSize}px ${FONT}`;
+  /** 한 줄을 한 글자씩 튀어나올 수 있게 따로 찍어 둔다 */
+  private cut(text: string, color: string, step: number, pixels: number): Line {
+    const { w, h } = this;
+    const base = Math.min(h * 0.082, w * 0.082);
+    this.ctx.font = `900 ${base}px ${FONT}`;
+    const size = base * Math.min(1, (w * 0.88) / this.ctx.measureText(text).width);   // 세로 화면에서 긴 영어가 안 잘리게
+    const font = `900 ${size}px ${FONT}`;
     this.ctx.font = font;
-    const start = this.w / 2 - this.ctx.measureText(text).width / 2;
+    const start = w / 2 - this.ctx.measureText(text).width / 2;
     const spots: [string, number][] = [];
     for (let i = 0; i < text.length; i++) {
       if (text[i] === ' ') continue;
       const right = this.ctx.measureText(text.slice(0, i + 1)).width;   // 글자 사이 간격(커닝)까지 맞는 자리
       spots.push([text[i], start + right - this.ctx.measureText(text[i]).width / 2]);
     }
-    return spots.map(([letter, x]) => this.write(letter, x, font, '#fff', this.fontSize * 0.17, pixels));
+    const letters = spots.map(([letter, x]) => this.write(letter, x, font, color, size * 0.17, pixels));
+    return { letters, size, step: step * Math.min(1, 8.2 / letters.length) };   // 글자가 많은 영어도 비슷한 시간에 다 나오게
   }
 
   /** (left, top) 은 글자 가운데(기준선 위 0.35 글자)에서 그림 왼쪽 위까지 */
@@ -207,26 +221,32 @@ export class Scene {
     this.ctx.font = font;
     const w = this.ctx.measureText(text).width + edge * 2 + size * 0.2;
     const h = size * 1.5 + edge * 2;
-    const picture = document.createElement('canvas');
-    picture.width = Math.ceil(w * pixels);
-    picture.height = Math.ceil(h * pixels);
-    const ctx = picture.getContext('2d')!;
-    ctx.scale(pixels, pixels);
-    ctx.font = font;
-    ctx.textAlign = 'center';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = edge;
-    ctx.strokeStyle = 'rgba(16, 14, 52, 0.85)';
-    ctx.fillStyle = color;
+    const paint = (draw: (ctx: Ctx) => void): HTMLCanvasElement => {
+      const picture = document.createElement('canvas');
+      picture.width = Math.ceil(w * pixels);
+      picture.height = Math.ceil(h * pixels);
+      const ctx = picture.getContext('2d')!;
+      ctx.scale(pixels, pixels);
+      ctx.font = font;
+      ctx.textAlign = 'center';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = edge;
+      ctx.strokeStyle = 'rgba(16, 14, 52, 0.85)';
+      ctx.fillStyle = color;
+      draw(ctx);
+      return picture;
+    };
     const baseline = h / 2 + size * 0.35;
-    ctx.strokeText(text, w / 2, baseline);
-    ctx.fillText(text, w / 2, baseline);
-    return { picture, x, left: -w / 2, top: -h / 2, w, h };
+    return {
+      edge: paint((ctx) => ctx.strokeText(text, w / 2, baseline)),
+      face: paint((ctx) => ctx.fillText(text, w / 2, baseline)),
+      x, left: -w / 2, top: -h / 2, w, h,
+    };
   }
 
   draw(t: number): void {
     const { ctx, light, plan, w, h } = this;
-    const ending = 1 - clamp((t - 6.7) / 0.8);
+    const ending = 1 - clamp((t - 7.9) / 0.8);
     const fade = clamp(t / 0.45) * ending;
 
     light.begin(fade);
@@ -285,23 +305,48 @@ export class Scene {
 
   private drawDigit(digit: Digit, t: number, fade: number): void {
     const u = t - digit.at;
-    const zoom = Math.max(0.5, this.plan.digitHeight / 200);
+    const { digitHeight } = this.plan;
+    const zoom = Math.max(0.5, digitHeight / 200);
     this.rocket(digit.from, this.h, digit.x, digit.y, (u + 0.7) / 0.7, digit.color);
     if (u < 0) return;
     if (u < 0.3) this.light.glow(digit.x, digit.y, lerp(10, 40, u / 0.3) * zoom, digit.color, 1 - u / 0.3);
+
+    // 2026 → 2027: 숫자들이 왼쪽부터 깡충 뛰고, 불꽃을 맞은 6 이 흩어져 한 바퀴 휙 돌며 7 로 모인다
+    const v = t - CHANGE_AT;
+    const lift = Math.sin(clamp((v + 0.34 - digit.color * 0.09) / 0.3) * Math.PI) * digitHeight * 0.09;
+    const flash = Math.sin(clamp(v / 0.7) * Math.PI);
+    const k7 = clamp(v / 0.52);
+    const turned = k7 * k7 * (3 - 2 * k7);
+    if (digit.changes) {
+      this.rocket(this.w / 2, this.h, digit.x, digit.y, (v + 0.55) / 0.55, 0);
+      if (v > 0 && v < 0.4) this.light.glow(digit.x, digit.y, lerp(16, 74, v / 0.4) * zoom, digit.color, 1 - v / 0.4);
+    }
     for (const dot of digit.dots) {
       const raw = clamp((u - dot.delay) / 0.75);
       const k = raw >= 1 ? 1 : 1 - 2 ** (-10 * raw);
       let x = lerp(digit.x, dot.x, k);
-      let y = lerp(digit.y, dot.y, k);
+      let y = lerp(digit.y, dot.y, k) - lift;
       let alpha = (0.82 + 0.18 * Math.sin(t * 8 + dot.phase)) * Math.min(1, 0.1 + k * k);
+      if (digit.changes && v > 0) {
+        const [nx, ny] = dot.next ?? [dot.x, dot.y];
+        const spread = dot.next ? 1 + Math.sin(k7 * Math.PI) * 0.75 : 1 + 2.6 * (1 - Math.exp(-4 * v));
+        const dx = (lerp(dot.x, nx, turned) - digit.x) * spread;
+        const dy = (lerp(dot.y, ny, turned) - digit.y) * spread;
+        const angle = dot.next ? turned * TURN : v * 2.4;
+        x = digit.x + dx * Math.cos(angle) - dy * Math.sin(angle);
+        y = digit.y + dx * Math.sin(angle) + dy * Math.cos(angle) - lift;
+        if (!dot.next) {   // 남는 점은 불똥이 되어 날아간다
+          y += 150 * v * v * zoom;
+          alpha *= 1 - clamp(v / 0.75);
+        }
+      }
       const falling = t - dot.fallAt;   // 끝날 때는 반짝이가 되어 흘러내린다
       if (falling > 0) {
         x += dot.drift * falling;
         y += 85 * falling * falling * zoom;
         alpha *= 1 - clamp(falling / 0.95);
       }
-      this.light.glow(x, y, lerp(3.6, 2.55, k) * zoom, digit.color, alpha * fade);
+      this.light.glow(x, y, lerp(3.6, 2.55, k) * zoom * (1 + flash * 0.35), digit.color, alpha * fade);
     }
   }
 
@@ -407,7 +452,7 @@ export class Scene {
   /** 용수철처럼 튀어나와서, 앱의 '기뻐하기' 박자 그대로 작게·크게 번갈아 뛰다가 도로 들어간다 */
   private jump(look: PetLook, t: number, start: number, frame: number, hop: number, depth: number, x: number, unit: number, wink = 0, tilt = 0): void {
     const u = t - start;
-    const leaving = clamp((t - 6.35) / 0.5);
+    const leaving = clamp((t - 7.55) / 0.5);
     if (u < 0 || leaving >= 1) return;
     const out = 1 - Math.exp(-5.4 * u) * Math.cos(11.5 * u) - leaving * leaving * 1.3;
     const big = Math.floor((frame * 0.4) / Math.PI) % 2 === 1 ? 1 : 0.25;
@@ -445,24 +490,33 @@ export class Scene {
 
   // ----- 글자 -----
 
+  /** 올해 인사가 위로 날아가고, 그 자리에 내년 인사가 튀어나온다 */
   private drawWords(t: number): void {
-    const { ctx, plan, fontSize } = this;
-    const leaving = 1 - clamp((t - 6.15) / 0.45);
-    const place = (letter: Letter, y: number, zoom: number, alpha: number): void => {
-      if (alpha <= 0.01) return;
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.translate(letter.x, y);
-      ctx.scale(zoom, zoom);
-      ctx.drawImage(letter.picture, letter.left, letter.top, letter.w, letter.h);
-      ctx.restore();
-    };
-    this.letters.forEach((letter, i) => {
-      const k = clamp((t - 2.15 - i * 0.055) / 0.34);
-      const wave = Math.sin(t * 5 + i * 0.7) * plan.digitHeight * 0.01 * clamp(t - 3);
-      place(letter, plan.greetingY - fontSize * 0.35 + wave, Math.max(0.01, pop(k)), clamp(k * 3) * leaving);
-    });
-    place(this.wish, plan.greetingY + fontSize * 0.72 - fontSize * 0.46 * 0.35, 1, clamp((t - 3.05) / 0.4) * leaving);
+    this.drawLine(this.greeting, t, 2.15, CHANGE_AT);
+    this.drawLine(this.wish, t, CHANGE_AT + 0.14);
+  }
+
+  /** from 부터 한 글자씩 튀어나오고, goneFrom 부터 한 글자씩 위로 날아간다 */
+  private drawLine(line: Line, t: number, from: number, goneFrom = Infinity): void {
+    const { ctx, plan } = this;
+    const leaving = 1 - clamp((t - 7.35) / 0.45);
+    const y = plan.greetingY - this.greeting.size * 0.35;   // 글자 가운데 높이
+    for (const layer of ['edge', 'face'] as const) {   // 테두리를 먼저 다 깔아야 옆 글자를 파먹지 않는다
+      line.letters.forEach((letter, i) => {
+        const k = clamp((t - from - i * line.step) / 0.34);
+        const gone = clamp((t - goneFrom - i * line.step * 0.3) / 0.22);
+        const alpha = clamp(k * 3) * (1 - gone) * leaving;
+        if (alpha <= 0.01) return;
+        const wave = Math.sin(t * 5 + i * 0.7) * plan.digitHeight * 0.01 * clamp(t - from - 0.85);
+        const zoom = Math.max(0.01, pop(k)) * (1 - gone * 0.3);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(letter.x, y + wave - gone * gone * line.size * 0.9);
+        ctx.scale(zoom, zoom);
+        ctx.drawImage(letter[layer], letter.left, letter.top, letter.w, letter.h);
+        ctx.restore();
+      });
+    }
   }
 }
 
@@ -479,10 +533,10 @@ const bridge = window.newYearBridge;
 if (bridge) {
   bridge.onRequest((request) => {
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const length = still ? STILL_LENGTH : LENGTH;
+    const length = still ? STILL_EACH * 2 : LENGTH;
     const scene = new Scene(request, window.innerWidth, window.innerHeight,
       document.getElementById('light') as HTMLCanvasElement, document.getElementById('scene') as HTMLCanvasElement);
-    scene.draw(still ? STILL_AT : 0);
+    scene.draw(still ? STILLS[0] : 0);
     document.body.style.opacity = still ? '0' : '1';
 
     bridge.onGo(() => {
@@ -499,8 +553,8 @@ if (bridge) {
           bridge.done();
           return;
         }
+        scene.draw(still ? STILLS[t < STILL_EACH ? 0 : 1] : t);
         if (still) document.body.style.opacity = String(clamp(t / 0.4) * (1 - clamp((t - length + 0.6) / 0.6)));
-        else scene.draw(t);
         requestAnimationFrame(step);
       };
       requestAnimationFrame(step);

@@ -340,7 +340,13 @@ final class NewYearShow {
 
 private func clamp(_ x: CGFloat, _ low: CGFloat = 0, _ high: CGFloat = 1) -> CGFloat { min(high, max(low, x)) }
 private func lerp(_ a: CGFloat, _ b: CGFloat, _ k: CGFloat) -> CGFloat { a + (b - a) * k }
+/// 0 → 1 로 가면서 살짝 넘쳤다 제자리
+private func pop(_ k: CGFloat) -> CGFloat { 1 + 2.7 * pow(k - 1, 3) + 1.7 * pow(k - 1, 2) }
 private let turn = CGFloat.pi * 2
+/// 주인공의 발이 n 번째로 땅에 닿는 때. 짝수 번째가 크게 뛰었다 내려오는 순간이다
+private func landing(_ n: CGFloat) -> CGFloat { n * .pi / 0.4 / 15 }
+/// 쿵 내려오면 2026 이 2027 로, 올해 인사가 내년 인사로 바뀐다
+private let changeAt = landing(8)
 
 private struct Dice {
     var seed: UInt32
@@ -356,8 +362,8 @@ private struct NewYearPlan {
     static let fire = [0xFFCD60, 0xFF7A84, 0x6EE2D6, 0xBE98FF, 0x8CD66E, 0x78B0FF]
     static let paper = [0xFFCD60, 0xFF7A84, 0x6EE2D6, 0xBE98FF, 0x8CD66E, 0x78B0FF, 0xFFFFFF, 0xFF9D5C]
 
-    struct Dot { let x, y, delay, phase, fallAt, drift: CGFloat }
-    struct Digit { let at: CGFloat; let x, y, from: CGFloat; let color: Int; let dots: [Dot] }
+    struct Dot { let x, y, delay, phase, fallAt, drift: CGFloat; let next: CGPoint? }
+    struct Digit { let at: CGFloat; let x, y, from: CGFloat; let color: Int; let changes: Bool; let dots: [Dot] }
 
     enum BurstKind { case peony, ring, willow }
     struct Spark { let angle, speed, life: CGFloat }
@@ -389,21 +395,27 @@ private struct NewYearPlan {
         digitHeight = tall
         greetingY = top + tall + min(h * 0.092, w * 0.1)
 
-        for (i, number) in [2, 0, 2, 7].enumerated() {
-            let x = left + CGFloat(i) * (wide + gap)
-            let dots = Self.outline(number).map { point in
-                Dot(x: x + point.x * tall, y: top + point.y * tall, delay: dice.roll() * 0.1, phase: dice.roll() * turn,
-                    fallAt: 5.35 + dice.roll() * 0.55, drift: dice.roll(-26, 26))
+        let seven = Self.outline(7)
+        for (i, number) in [2, 0, 2, 6].enumerated() {
+            let x = left + CGFloat(i) * (wide + gap), line = Self.outline(number)
+            func place(_ point: CGPoint) -> CGPoint { CGPoint(x: x + point.x * tall, y: top + point.y * tall) }
+            /// 6 의 점이 옮겨 갈 7 의 자리. 6 이 점이 더 많아서, 남는 점은 갈 곳이 없다
+            func seat(_ n: Int) -> Int { n < 0 ? -1 : n * seven.count / line.count }
+            let dots = line.enumerated().map { n, point in
+                Dot(x: place(point).x, y: place(point).y, delay: dice.roll() * 0.1, phase: dice.roll() * turn,
+                    fallAt: 6.55 + dice.roll() * 0.55, drift: dice.roll(-26, 26),
+                    next: number == 6 && seat(n) != seat(n - 1) ? place(seven[seat(n)]) : nil)
             }
             digits.append(Digit(at: 1.3 + CGFloat(i) * 0.2, x: x + wide / 2, y: top + tall / 2,
-                                from: w / 2 + (CGFloat(i) - 1.5) * w * 0.035, color: i, dots: dots))
+                                from: w / 2 + (CGFloat(i) - 1.5) * w * 0.035, color: i, changes: number == 6, dots: dots))
         }
 
         // 터지는 자리: 가로, 세로, 시각, 크기
         let spots: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
             (0.14, 0.3, 1.05, 1), (0.87, 0.26, 1.6, 1), (0.3, 0.6, 1.95, 0.6), (0.72, 0.56, 2.2, 0.6), (0.22, 0.5, 2.5, 1), (0.8, 0.48, 2.8, 1),
-            (0.06, 0.62, 3.05, 0.65), (0.09, 0.2, 3.3, 1), (0.94, 0.62, 3.45, 0.65), (0.92, 0.4, 3.7, 1), (0.33, 0.62, 3.95, 0.6), (0.2, 0.26, 4.25, 1),
-            (0.68, 0.6, 4.4, 0.6), (0.83, 0.2, 4.6, 1), (0.12, 0.5, 4.95, 1), (0.88, 0.5, 5.2, 1), (0.3, 0.3, 5.45, 0.8), (0.7, 0.28, 5.55, 0.8),
+            (0.06, 0.62, 3.05, 0.65), (0.09, 0.2, 3.3, 1), (0.94, 0.62, 3.45, 0.65), (0.92, 0.4, 3.7, 1), (0.15, 0.26, 4.25, 1.15), (0.86, 0.24, 4.3, 1.15),
+            (0.31, 0.6, 4.5, 0.6), (0.69, 0.6, 4.6, 0.6), (0.07, 0.5, 4.9, 1), (0.93, 0.52, 5.1, 1), (0.2, 0.2, 5.4, 1), (0.8, 0.44, 5.65, 1),
+            (0.34, 0.64, 5.85, 0.6), (0.9, 0.2, 6.05, 1), (0.1, 0.36, 6.3, 1), (0.7, 0.62, 6.45, 0.6), (0.25, 0.42, 6.65, 0.8), (0.78, 0.3, 6.75, 0.8),
         ]
         for (i, spot) in spots.enumerated() {
             let kind: BurstKind = [.peony, .ring, .willow][i % 3]
@@ -418,14 +430,14 @@ private struct NewYearPlan {
                                 color: (i * 5 + 1) % 6, inner: (i * 5 + 3) % 6, sparks: sparks))
         }
 
-        // 양옆에서 쏘아 올린 색종이 120장 + 위에서 내리는 70장. 다섯에 하나쯤은 꼬마 감자다
-        for i in 0..<190 {
-            let thrown = i < 120, fromLeft = i % 2 == 1
+        // 양옆에서 쏘아 올린 색종이 110장, 2027 이 될 때 또 70장 + 위에서 내리는 90장. 다섯에 하나쯤은 꼬마 감자다
+        for i in 0..<270 {
+            let thrown = i < 180, fromLeft = i % 2 == 1
             let size = dice.roll(0.8, 1.25) * unit
             let x = thrown ? (fromLeft ? -10 : w + 10) : dice.roll() * w
             let y = thrown ? h * dice.roll(0.78, 0.92) : -24
             let vx = (fromLeft ? 1 : -1) * dice.roll(0.25, 1.5) * w * 0.9, vy = dice.roll(0.9, 2.35) * h
-            let at = thrown ? 0.75 + dice.roll() * 0.35 : 1.1 + dice.roll() * 3.6
+            let at = thrown ? (i < 110 ? 0.75 : changeAt) + dice.roll() * 0.35 : 1.1 + dice.roll() * 4.8
             let fall = dice.roll(95, 190) * h / 900, sway = dice.roll(8, 30), swaySpeed = dice.roll(1.6, 3.4)
             let phase = dice.roll() * turn, flip = dice.roll(4, 9), spin = dice.roll(-3, 3)
             let pick = dice.roll()
@@ -436,7 +448,7 @@ private struct NewYearPlan {
         }
     }
 
-    /// 2·0·7 을 따라 찍은 점들 (가로 0.62 × 세로 1 칸, 두 줄)
+    /// 2·0·6·7 을 따라 찍은 점들 (가로 0.62 × 세로 1 칸, 두 줄)
     private static func outline(_ number: Int) -> [CGPoint] {
         var line: [CGPoint] = []
         func add(_ steps: Int, _ point: (CGFloat) -> CGPoint) {
@@ -453,6 +465,9 @@ private struct NewYearPlan {
             add(26) { let a = CGFloat.pi * (1.08 + $0 * 1.08); return CGPoint(x: 0.31 + 0.27 * cos(a), y: 0.29 + 0.27 * sin(a)) }
             add(26, bend(CGPoint(x: 0.55, y: 0.42), CGPoint(x: 0.42, y: 0.66), CGPoint(x: 0.05, y: 0.96)))
             add(18) { CGPoint(x: 0.05 + 0.56 * $0, y: 0.96) }
+        case 6:
+            add(34, bend(CGPoint(x: 0.5, y: 0.03), CGPoint(x: 0.1, y: 0.24), CGPoint(x: 0.04, y: 0.68)))
+            add(50) { CGPoint(x: 0.31 - 0.27 * cos($0 * turn), y: 0.68 + 0.29 * sin($0 * turn)) }
         default:
             add(19) { CGPoint(x: 0.02 + 0.6 * $0, y: 0.04) }
             add(34, bend(CGPoint(x: 0.62, y: 0.04), CGPoint(x: 0.36, y: 0.42), CGPoint(x: 0.24, y: 0.98)))
@@ -478,10 +493,9 @@ private struct NewYearPlan {
 // MARK: - 장면
 
 final class NewYearScene: SKScene {
-    static let length: CGFloat = 7.6
-    private static let stillAt: CGFloat = 4.25   // "동작 줄이기"를 켠 사람에겐 이 한 장면만 잠깐 보여 준다
-    /// 윙크하는 때. 주인공은 뛰던 발이 땅에 닿는 순간(일곱 번째) 멈춰 서서 윙크하고, 끝나면 이어서 뛴다
-    private static let winkAt = 7 * CGFloat.pi / 0.4 / 15, winkFor: CGFloat = 1.1
+    static let length: CGFloat = 8.8
+    private static let stills: [CGFloat] = [3.5, 5.85], stillEach: CGFloat = 2.8   // "동작 줄이기"를 켠 사람에겐 올해 한 장면, 내년 한 장면만
+    private static let winkAt = landing(10), winkFor: CGFloat = 1.1   // 멈춰 서서 윙크하고, 끝나면 이어서 뛴다
 
     let duration: CGFloat
     var onShown: (() -> Void)?
@@ -500,8 +514,8 @@ final class NewYearScene: SKScene {
     private var scraps: [SKSpriteNode] = []
     private var pets: [PetSprite] = []
     private let sprout: PetSprite
-    private var letters: [(node: SKSpriteNode, home: CGPoint)] = []
-    private let wish: SKSpriteNode
+    private let greeting: Line
+    private let wish: Line
     private let box: SKSpriteNode
     private let lid: SKSpriteNode
     private let hearts: [SKSpriteNode]
@@ -510,7 +524,7 @@ final class NewYearScene: SKScene {
         self.still = still
         self.pixels = pixels
         self.gift = CGPoint(x: gift.x, y: size.height - gift.y)
-        duration = still ? 4 : Self.length
+        duration = still ? Self.stillEach * 2 : Self.length
         plan = NewYearPlan(width: size.width, height: size.height)
 
         dim = SKSpriteNode(texture: Self.dimTexture(size), size: size)
@@ -529,12 +543,8 @@ final class NewYearScene: SKScene {
         lid = Self.sprite(CGSize(width: 32, height: 40), anchorY: 0.5, scale: art, pixels: pixels) { GiftArt.drawLid() }
         hearts = [1.25, 0.66, 0.52].map { Self.sprite(CGSize(width: 15, height: 15), anchorY: 0.5, scale: unit * $0, pixels: pixels) { GiftArt.drawHeart() } }
 
-        var fontSize = min(size.height * 0.082, size.width * 0.082)
-        fontSize *= min(1, size.width * 0.88 / NewYearText(L10n.newYearGreeting, size: fontSize, weight: .black).width)   // 세로 화면에서 긴 영어가 안 잘리게
-        let ink = NSColor(srgbRed: 16 / 255, green: 14 / 255, blue: 52 / 255, alpha: 0.85)
-        let greeting = NewYearText(L10n.newYearGreeting, size: fontSize, weight: .black)
-        let wishText = NewYearText(L10n.newYearWish, size: fontSize * 0.46, weight: .bold)
-        wish = wishText.sprite(fill: GiftArt.color(0xFFE29A), outline: ink, outlineWidth: fontSize * 0.1, pixels: pixels)
+        greeting = Self.line(L10n.newYearGreeting, fill: .white, step: 0.055, in: size, pixels: pixels)
+        wish = Self.line(L10n.newYearWish, fill: GiftArt.color(0xFFE08A), step: 0.0385, in: size, pixels: pixels)
         super.init(size: size)
 
         backgroundColor = .clear
@@ -568,14 +578,10 @@ final class NewYearScene: SKScene {
         add(lid, z: 7.1)
         for heart in hearts { add(heart, z: 9.5) }
 
-        let left = size.width / 2 - greeting.width / 2
-        for letter in greeting.letters {
-            let node = letter.sprite(fill: .white, outline: ink, outlineWidth: fontSize * 0.17, pixels: pixels)
-            letters.append((node, CGPoint(x: left + letter.midX, y: plan.greetingY - fontSize * 0.35)))
-            add(node, z: 8)
+        for letter in greeting.letters + wish.letters {   // 테두리를 먼저 다 깔아야 옆 글자를 파먹지 않는다
+            add(letter.edge, z: 8)
+            add(letter.face, z: 8.1)
         }
-        wish.position = CGPoint(x: size.width / 2, y: size.height - (plan.greetingY + fontSize * 0.72 - fontSize * 0.46 * 0.35))
-        add(wish, z: 8)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
@@ -598,15 +604,15 @@ final class NewYearScene: SKScene {
             onEnd?()
             return
         }
-        draw(at: still ? Self.stillAt : t)
+        draw(at: still ? Self.stills[t < Self.stillEach ? 0 : 1] : t)
         if still { alpha = clamp(t / 0.4) * (1 - clamp((t - duration + 0.6) / 0.6)) }
     }
 
     // MARK: 시각 t 의 그림
 
     func draw(at t: CGFloat) {
-        let w = size.width, h = size.height
-        let ending = 1 - clamp((t - 6.7) / 0.8), fade = clamp(t / 0.45) * ending
+        let w = size.width
+        let ending = 1 - clamp((t - 7.9) / 0.8), fade = clamp(t / 0.45) * ending
         show(dim, alpha: fade)
 
         glowPool.begin()
@@ -640,15 +646,7 @@ final class NewYearScene: SKScene {
         sprout.node.setScale(max(0.01, grown))
         sprout.node.zRotation = sin(t * 38) * 0.05
 
-        let leaving = 1 - clamp((t - 6.15) / 0.45)
-        for (i, letter) in letters.enumerated() {
-            let k = clamp((t - 2.15 - CGFloat(i) * 0.055) / 0.34)
-            let wave = sin(t * 5 + CGFloat(i) * 0.7) * plan.digitHeight * 0.01 * clamp(t - 3)
-            show(letter.node, alpha: clamp(k * 3) * leaving)
-            letter.node.position = CGPoint(x: letter.home.x, y: h - letter.home.y - wave)
-            letter.node.setScale(max(0.01, 1 + 2.7 * pow(k - 1, 3) + 1.7 * pow(k - 1, 2)))   // 살짝 커졌다 제자리
-        }
-        show(wish, alpha: clamp((t - 3.05) / 0.4) * leaving)
+        drawWords(t)
     }
 
     private func show(_ node: SKSpriteNode, alpha: CGFloat) {
@@ -709,21 +707,43 @@ final class NewYearScene: SKScene {
     }
 
     private func draw(_ digit: NewYearPlan.Digit, _ t: CGFloat, _ fade: CGFloat) {
-        let u = t - digit.at, zoom = max(0.5, plan.digitHeight / 200)
-        rocket(from: CGPoint(x: digit.from, y: size.height), to: CGPoint(x: digit.x, y: digit.y), (u + 0.7) / 0.7, digit.color)
+        let u = t - digit.at, zoom = max(0.5, plan.digitHeight / 200), center = CGPoint(x: digit.x, y: digit.y)
+        rocket(from: CGPoint(x: digit.from, y: size.height), to: center, (u + 0.7) / 0.7, digit.color)
         guard u >= 0 else { return }
         if u < 0.3 { glow(digit.x, digit.y, lerp(10, 40, u / 0.3) * zoom, digit.color, 1 - u / 0.3) }
+
+        // 2026 → 2027: 숫자들이 왼쪽부터 깡충 뛰고, 불꽃을 맞은 6 이 흩어져 한 바퀴 휙 돌며 7 로 모인다
+        let v = t - changeAt
+        let lift = sin(clamp((v + 0.34 - CGFloat(digit.color) * 0.09) / 0.3) * .pi) * plan.digitHeight * 0.09
+        let flash = sin(clamp(v / 0.7) * .pi)
+        let k7 = clamp(v / 0.52), turned = k7 * k7 * (3 - 2 * k7)
+        if digit.changes {
+            rocket(from: CGPoint(x: size.width / 2, y: size.height), to: center, (v + 0.55) / 0.55, 0)
+            if v > 0, v < 0.4 { glow(digit.x, digit.y, lerp(16, 74, v / 0.4) * zoom, digit.color, 1 - v / 0.4) }
+        }
         for dot in digit.dots {
             let raw = clamp((u - dot.delay) / 0.75), k = raw >= 1 ? 1 : 1 - pow(2, -10 * raw)
-            var x = lerp(digit.x, dot.x, k), y = lerp(digit.y, dot.y, k)
+            var x = lerp(digit.x, dot.x, k), y = lerp(digit.y, dot.y, k) - lift
             var alpha = (0.82 + 0.18 * sin(t * 8 + dot.phase)) * min(1, 0.1 + k * k)
+            if digit.changes, v > 0 {
+                let next = dot.next ?? CGPoint(x: dot.x, y: dot.y), leftover = dot.next == nil
+                let spread = leftover ? 1 + 2.6 * (1 - exp(-4 * v)) : 1 + sin(k7 * .pi) * 0.75
+                let dx = (lerp(dot.x, next.x, turned) - digit.x) * spread, dy = (lerp(dot.y, next.y, turned) - digit.y) * spread
+                let angle = leftover ? v * 2.4 : turned * turn
+                x = digit.x + dx * cos(angle) - dy * sin(angle)
+                y = digit.y + dx * sin(angle) + dy * cos(angle) - lift
+                if leftover {   // 남는 점은 불똥이 되어 날아간다
+                    y += 150 * v * v * zoom
+                    alpha *= 1 - clamp(v / 0.75)
+                }
+            }
             let falling = t - dot.fallAt   // 끝날 때는 반짝이가 되어 흘러내린다
             if falling > 0 {
                 x += dot.drift * falling
                 y += 85 * falling * falling * zoom
                 alpha *= 1 - clamp(falling / 0.95)
             }
-            glow(x, y, lerp(3.6, 2.55, k) * zoom, digit.color, alpha * fade)
+            glow(x, y, lerp(3.6, 2.55, k) * zoom * (1 + flash * 0.35), digit.color, alpha * fade)
         }
     }
 
@@ -751,10 +771,53 @@ final class NewYearScene: SKScene {
             let v = u - spot.at, k = clamp(v / 0.3), out = 1 - pow(1 - k, 3)
             show(heart, alpha: v < 0 ? 0 : 1 - clamp((u - 1.15) / 0.4))
             heart.position = CGPoint(x: size.width / 2 + lerp(-9, spot.x, out) * unit, y: 2 + (lerp(38, spot.y, out) + max(0, v) * 6) * unit)
-            heart.setScale(max(0.01, (1 + 2.7 * pow(k - 1, 3) + 1.7 * pow(k - 1, 2)) * (1 + 0.05 * sin(v * 11))))
+            heart.setScale(max(0.01, pop(k) * (1 + 0.05 * sin(v * 11))))
             heart.zRotation = spot.tilt + sin(v * 5) * 0.08
         }
     }
+
+    // MARK: 글자
+
+    private struct Line {
+        let letters: [(edge: SKSpriteNode, face: SKSpriteNode, x: CGFloat)]
+        let size: CGFloat
+        let step: CGFloat   // 한 글자씩 튀어나오는 간격
+    }
+
+    /// 한 줄을 한 글자씩 튀어나올 수 있게 따로 찍어 둔다
+    private static func line(_ text: String, fill: NSColor, step: CGFloat, in room: CGSize, pixels: CGFloat) -> Line {
+        var size = min(room.height * 0.082, room.width * 0.082)
+        size *= min(1, room.width * 0.88 / NewYearText(text, size: size, weight: .black).width)   // 세로 화면에서 긴 영어가 안 잘리게
+        let line = NewYearText(text, size: size, weight: .black), left = room.width / 2 - line.width / 2
+        let ink = NSColor(srgbRed: 16 / 255, green: 14 / 255, blue: 52 / 255, alpha: 0.85)
+        let letters = line.letters.map { letter in
+            let (edge, face) = letter.sprites(fill: fill, outline: ink, outlineWidth: size * 0.17, pixels: pixels)
+            return (edge: edge, face: face, x: left + letter.midX)
+        }
+        return Line(letters: letters, size: size, step: step * min(1, 8.2 / CGFloat(letters.count)))   // 글자가 많은 영어도 비슷한 시간에 다 나오게
+    }
+
+    /// 올해 인사가 위로 날아가고, 그 자리에 내년 인사가 튀어나온다
+    private func drawWords(_ t: CGFloat) {
+        draw(greeting, t, from: 2.15, goneFrom: changeAt)
+        draw(wish, t, from: changeAt + 0.14)
+    }
+
+    /// from 부터 한 글자씩 튀어나오고, goneFrom 부터 한 글자씩 위로 날아간다
+    private func draw(_ line: Line, _ t: CGFloat, from start: CGFloat, goneFrom: CGFloat = .infinity) {
+        let leaving = 1 - clamp((t - 7.35) / 0.45), y = plan.greetingY - greeting.size * 0.35   // 글자 가운데 높이
+        for (i, letter) in line.letters.enumerated() {
+            let n = CGFloat(i), k = clamp((t - start - n * line.step) / 0.34), gone = clamp((t - goneFrom - n * line.step * 0.3) / 0.22)
+            let wave = sin(t * 5 + n * 0.7) * plan.digitHeight * 0.01 * clamp(t - start - 0.85)
+            for node in [letter.edge, letter.face] {
+                show(node, alpha: clamp(k * 3) * (1 - gone) * leaving)
+                node.position = CGPoint(x: letter.x, y: size.height - (y + wave - gone * gone * line.size * 0.9))
+                node.setScale(max(0.01, pop(k)) * (1 - gone * 0.3))
+            }
+        }
+    }
+
+    // MARK: 색종이와 꼬마 감자
 
     private func place(_ scrap: NewYearPlan.Scrap, _ node: SKSpriteNode, _ t: CGFloat, alpha: CGFloat) {
         let u = t - scrap.at
@@ -954,7 +1017,7 @@ private final class PetSprite {
 
     /// 용수철처럼 튀어나와서, 앱의 '기뻐하기' 박자 그대로 작게·크게 번갈아 뛰다가 도로 들어간다
     func jump(at t: CGFloat, from start: CGFloat, frame: CGFloat, hop: CGFloat, depth: CGFloat, x: CGFloat, wink: CGFloat = 0) {
-        let u = t - start, leaving = clamp((t - 6.35) / 0.5)
+        let u = t - start, leaving = clamp((t - 7.55) / 0.5)
         node.isHidden = u < 0 || leaving >= 1
         guard !node.isHidden else { return }
         let still = (frame * 2).rounded(.down) / 2
@@ -977,25 +1040,32 @@ private struct NewYearText {
         let midX: CGFloat
         let size: CGFloat
 
-        func sprite(fill: NSColor, outline: NSColor, outlineWidth: CGFloat, pixels: CGFloat) -> SKSpriteNode {
+        func sprites(fill: NSColor, outline: NSColor, outlineWidth: CGFloat, pixels: CGFloat) -> (edge: SKSpriteNode, face: SKSpriteNode) {
             let box = path.boundingBoxOfPath.insetBy(dx: -outlineWidth, dy: -outlineWidth)
             // 가로는 글자 가운데, 세로는 글씨 높이의 가운데(기준선 위 0.35)를 중심으로 커지게 한다
             let half = max(midX - box.minX, box.maxX - midX), middle = size * 0.35
             let room = CGSize(width: half * 2, height: box.height)
-            let texture = NewYearScene.picture(room, scale: pixels) { context in
-                context.translateBy(x: half - midX, y: -box.minY)
+            func sprite(_ paint: (CGContext) -> Void) -> SKSpriteNode {
+                let texture = NewYearScene.picture(room, scale: pixels) { context in
+                    context.translateBy(x: half - midX, y: -box.minY)
+                    context.addPath(path)
+                    paint(context)
+                }
+                let node = SKSpriteNode(texture: texture, size: room)
+                node.anchorPoint = CGPoint(x: 0.5, y: (middle - box.minY) / box.height)
+                return node
+            }
+            let edge = sprite { context in
                 context.setLineJoin(.round)
                 context.setLineWidth(outlineWidth)
                 context.setStrokeColor(outline.cgColor)
-                context.addPath(path)
                 context.strokePath()
+            }
+            let face = sprite { context in
                 context.setFillColor(fill.cgColor)
-                context.addPath(path)
                 context.fillPath()
             }
-            let node = SKSpriteNode(texture: texture, size: room)
-            node.anchorPoint = CGPoint(x: 0.5, y: (middle - box.minY) / box.height)
-            return node
+            return (edge, face)
         }
     }
 
@@ -1022,12 +1092,5 @@ private struct NewYearText {
         }
         self.letters = letters
         width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
-    }
-
-    /// 글자를 나누지 않고 한 덩어리로
-    func sprite(fill: NSColor, outline: NSColor, outlineWidth: CGFloat, pixels: CGFloat) -> SKSpriteNode {
-        let whole = CGMutablePath()
-        letters.forEach { whole.addPath($0.path) }
-        return Letter(path: whole, midX: width / 2, size: size).sprite(fill: fill, outline: outline, outlineWidth: outlineWidth, pixels: pixels)
     }
 }
