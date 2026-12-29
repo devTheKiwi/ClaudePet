@@ -205,7 +205,7 @@ class PetWindow: NSWindow {
 
 class PetView: NSView {
     private var state: PetState = .idle
-    private var animationFrame: Int = 0
+    private var animationFrame: Double = 0   // 1/15초에 1씩. 크게 그릴 때(pose)는 그 사이 값도 쓴다
 
     // MARK: 등장·퇴장 장면
     // 감자라 땅에서 나고 땅으로 돌아간다.
@@ -265,6 +265,17 @@ class PetView: NSView {
             }
         }
     }
+
+    /// 타이머 없이 원하는 순간의 모습으로 놓는다 — 새해 선물(NewYear.swift)이 같은 그림을 크게 찍을 때 쓴다.
+    /// sprout 가 0보다 크면 펫 대신 그만큼 자란 싹만 보인다.
+    func pose(_ state: PetState, frame: Double, sprout: CGFloat = 0) {
+        self.state = state
+        animationFrame = frame
+        sproutScale = sprout
+        stageAlpha = sprout > 0 ? 0 : 1
+    }
+    /// 꽃잎·비눗방울·낙엽·눈을 같이 그릴지 (크게 찍을 때는 색종이가 대신해서 뺀다)
+    var showsParticles = true
 
     /// 땅(baseY)에서 돋은 싹: 줄기 하나와 잎 두 장. scale 0~1.
     private func drawSprout(_ context: CGContext, centerX: CGFloat, groundY: CGFloat, scale: CGFloat) {
@@ -446,7 +457,7 @@ class PetView: NSView {
             needsDisplay = true
             return
         }
-        var step: CGFloat = animationFrame % 2 == 0 ? 1 : 2
+        var step: CGFloat = Int(animationFrame) % 2 == 0 ? 1 : 2
         // 모여 있기: 자기 자리로 걸어가서(멀면 뛰어서) 멈춘다. 도착한 뒤의 점프·기뻐하기 같은 반응은 그대로 둔다.
         if let distance = homeDistance?() {
             if abs(distance) > speed {
@@ -488,21 +499,21 @@ class PetView: NSView {
 
         switch state {
         case .idle:
-            bounceY = sin(Double(animationFrame) * 0.2) * 2
+            bounceY = sin(animationFrame * 0.2) * 2
             footOffset = 0
         case .walkingLeft, .walkingRight:
-            bounceY = abs(sin(Double(animationFrame) * 0.3)) * 3
-            footOffset = sin(Double(animationFrame) * 0.6) * 3
+            bounceY = abs(sin(animationFrame * 0.3)) * 3
+            footOffset = sin(animationFrame * 0.6) * 3
         case .jumping:
-            let jumpPhase = Double(animationFrame % 30) / 30.0
+            let jumpPhase = animationFrame.truncatingRemainder(dividingBy: 30) / 30.0
             bounceY = sin(jumpPhase * .pi) * 15
             footOffset = 0
         case .happy:
-            bounceY = abs(sin(Double(animationFrame) * 0.4)) * 5
-            footOffset = sin(Double(animationFrame) * 0.8) * 2
+            bounceY = abs(sin(animationFrame * 0.4)) * 5
+            footOffset = sin(animationFrame * 0.8) * 2
         case .excited:
-            bounceY = sin(Double(animationFrame) * 0.5) * 3
-            footOffset = cos(Double(animationFrame) * 0.5) * 2
+            bounceY = sin(animationFrame * 0.5) * 3
+            footOffset = cos(animationFrame * 0.5) * 2
         }
 
         let bodyY = baseY + 10 + bounceY
@@ -570,7 +581,7 @@ class PetView: NSView {
         switch state {
         case .walkingLeft: pupilDx = -1.5
         case .walkingRight: pupilDx = 1.5
-        default: pupilDx = sin(Double(animationFrame) * 0.1) * 1
+        default: pupilDx = sin(animationFrame * 0.1) * 1
         }
 
         NSBezierPath(ovalIn: NSRect(x: leftEyeX + 2 + pupilDx, y: eyeY + 2.5, width: 3.5, height: 3.5)).fill()
@@ -601,19 +612,19 @@ class PetView: NSView {
         // === 스킨 악세서리 ===
         if skin == .spring {
             drawSpringAccessory(centerX: centerX, headTopY: headY + headHeight, bounceY: bounceY)
-            updateAndDrawPetals()
+            if showsParticles { updateAndDrawPetals() }
         }
         if skin == .summer {
             drawSummerAccessory(centerX: centerX, bodyY: bodyY, headTopY: headY + headHeight)
-            updateAndDrawBubbles()
+            if showsParticles { updateAndDrawBubbles() }
         }
         if skin == .autumn {
             drawAutumnAccessory(centerX: centerX, bodyY: bodyY, headTopY: headY + headHeight)
-            updateAndDrawLeaves()
+            if showsParticles { updateAndDrawLeaves() }
         }
         if skin == .winter {
             drawWinterAccessory(centerX: centerX, bodyY: bodyY, headTopY: headY + headHeight)
-            updateAndDrawSnow()
+            if showsParticles { updateAndDrawSnow() }
         }
 
         // === Desktop 모드: 커피잔 (맨 앞 — 스킨 장식 다음에 그려야 목도리·튜브에 안 가려진다) ===
@@ -701,7 +712,7 @@ class PetView: NSView {
 
     private func updateAndDrawLeaves() {
         // 새 낙엽 추가
-        if leaves.count < maxLeaves && animationFrame % 11 == 0 {
+        if leaves.count < maxLeaves && Int(animationFrame) % 11 == 0 {
             leaves.append(Petal(
                 x: CGFloat.random(in: -10...bounds.width + 10),
                 y: bounds.height + 6,
@@ -1111,7 +1122,7 @@ class PetView: NSView {
         let crystal = petMode == .desktop   // 루돌프에게는 결정 모양 눈이 내린다
 
         // 새 눈송이 추가
-        if snowflakes.count < maxSnowflakes && animationFrame % 9 == 0 {
+        if snowflakes.count < maxSnowflakes && Int(animationFrame) % 9 == 0 {
             snowflakes.append(Petal(
                 x: CGFloat.random(in: -6...bounds.width + 6),
                 y: bounds.height + (crystal ? 6 : 5),
@@ -1285,7 +1296,7 @@ class PetView: NSView {
             let steam = NSBezierPath()
             let sx = cupX + 3 + CGFloat(i) * 4
             let sy = cupY + 11
-            let phase = Double(animationFrame) * 0.12 + Double(i) * 1.5
+            let phase = animationFrame * 0.12 + Double(i) * 1.5
             steam.move(to: NSPoint(x: sx, y: sy))
             steam.curve(to: NSPoint(x: sx + sin(phase) * 2, y: sy + 7),
                        controlPoint1: NSPoint(x: sx + sin(phase) * 3, y: sy + 2),
@@ -1306,7 +1317,7 @@ class PetView: NSView {
         petalColor.setFill()
         let petalSize: CGFloat = 4.5
         for i in 0..<5 {
-            let angle = (Double(i) * 72.0 + Double(animationFrame) * 0.5) * .pi / 180.0
+            let angle = (Double(i) * 72.0 + animationFrame * 0.5) * .pi / 180.0
             let px = flowerX + cos(angle) * 3.5 - petalSize / 2
             let py = flowerY + sin(angle) * 3.5 - petalSize / 2
             NSBezierPath(ovalIn: NSRect(x: px, y: py, width: petalSize, height: petalSize)).fill()
@@ -1327,7 +1338,7 @@ class PetView: NSView {
 
     private func updateAndDrawPetals() {
         // 새 꽃잎 추가
-        if petals.count < maxPetals && animationFrame % 12 == 0 {
+        if petals.count < maxPetals && Int(animationFrame) % 12 == 0 {
             petals.append(Petal(
                 x: CGFloat.random(in: -10...bounds.width + 10),
                 y: bounds.height + 5,
@@ -1461,7 +1472,7 @@ class PetView: NSView {
 
     private func updateAndDrawBubbles() {
         // 아래에서 위로 떠오르는 비눗방울
-        if bubbles.count < maxBubbles && animationFrame % 14 == 0 {
+        if bubbles.count < maxBubbles && Int(animationFrame) % 14 == 0 {
             bubbles.append(Petal(
                 x: CGFloat.random(in: 8...max(9, bounds.width - 8)),
                 y: -4,
@@ -1499,7 +1510,7 @@ class PetView: NSView {
         let sparkleColor = NSColor(red: 1.0, green: 0.85, blue: 0.3, alpha: 0.8)
         sparkleColor.setFill()
 
-        let phase = Double(animationFrame) * 0.15
+        let phase = animationFrame * 0.15
         for i in 0..<3 {
             let angle = phase + Double(i) * (2.0 * .pi / 3.0)
             let radius: CGFloat = 6

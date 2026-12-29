@@ -35,6 +35,12 @@ struct L10n {
     }
     static var bye: String { isKorean ? "바이바이~" : "Bye bye~" }
 
+    // MARK: - 새해 선물 (2027)
+
+    static var giftLabel: String { isKorean ? "눌러 봐!" : "Open me!" }
+    static var newYearGreeting: String { isKorean ? "새해 복 많이 받아!" : "Happy New Year!" }
+    static var newYearWish: String { isKorean ? "올해도 잘 부탁해!" : "Let's make it a great one!" }
+
     // MARK: - 도구별 알림
 
     static func toolMessage(for tool: String) -> String {

@@ -82,6 +82,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem!
     var randomSpeechTimer: Timer?
     let caretLocator = CaretLocator()
+    let newYearParty = NewYearParty()
     var nextColorIndex: Int = 0
     let timeTracker = TimeTracker()
     let updateChecker = UpdateChecker()
@@ -557,10 +558,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self?.updateSessionTimes()
             PetPlacement.refreshDockScreen()
         }
-        // 15fps로 말풍선 위치 추적 + 커서 근처 펫 반투명
+        // 15fps로 말풍선 위치 추적 + 커서 근처 펫 반투명 + 새해 선물 상자
         Timer.scheduledTimer(withTimeInterval: 1.0 / 15.0, repeats: true) { [weak self] _ in
             self?.updateBubblePositions()
             self?.updateHoverFade()
+            if let self { self.newYearParty.tick(pets: Array(self.sessions.values), caretZone: self.caretLocator.zone) }
         }
     }
 
