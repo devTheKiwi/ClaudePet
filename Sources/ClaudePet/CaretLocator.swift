@@ -6,7 +6,8 @@ import ApplicationServices
 // 맨 앞 앱에서 글자 커서(입력 위치)가 있는 줄의 화면 영역을 손쉬운 사용 API 로 읽는다.
 // 펫이 그 줄을 가리고 있으면 마우스가 멀리 있어도 투명해지게 하는 데 쓴다 (AppDelegate.updateHoverFade).
 //
-// - 설정(PetPlacement.caretFade, 기본 꺼짐)을 켰을 때만 돈다. 권한 창도 켤 때만 뜬다.
+// - 설정(PetPlacement.caretFade, 기본 꺼짐)을 켰을 때만 돈다. 설치·업데이트할 때 한 번 묻고(켜기/무시하기), 메뉴에서 바꾼다.
+// - 권한 창은 켰을 때와, 켜 둔 채 업데이트해 권한이 풀렸을 때만 뜬다.
 // - 권한이 없거나 앱이 값을 주지 않으면 zone 이 nil 이라, 예전처럼 마우스 기준으로만 투명해진다.
 // - 조회는 백그라운드 큐에서 pollInterval 마다 한 번, 응답은 messagingTimeout 까지만 기다린다.
 //   앞선 조회가 안 끝났으면 건너뛰므로 느린 앱이 있어도 메인 스레드와 펫은 그대로 돈다.
@@ -30,10 +31,37 @@ final class CaretLocator {
 
     static var isTrusted: Bool { AXIsProcessTrusted() }
 
-    /// 시스템의 손쉬운 사용 권한 안내 창을 띄운다 (이미 허용돼 있으면 아무 일도 없다)
+    /// 시스템의 손쉬운 사용 권한 안내 창을 띄운다 (이미 허용돼 있으면 아무 일도 없다).
+    /// 업데이트로 실행 파일이 바뀌면 macOS 는 예전 허용을 인정하지 않으면서도 목록에는 켜진 채로 남겨 둔다.
+    /// 그대로면 사용자가 켜도 듣지 않으므로, 예전 항목을 지운 뒤 새로 묻는다.
     static func requestPermission() {
-        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-        _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+        guard !isTrusted else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            if let id = Bundle.main.bundleIdentifier {
+                let reset = Process()
+                reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+                reset.arguments = ["reset", "Accessibility", id]
+                reset.standardOutput = FileHandle.nullDevice
+                reset.standardError = FileHandle.nullDevice
+                if (try? reset.run()) != nil { reset.waitUntilExit() }
+            }
+            DispatchQueue.main.async {
+                let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+                _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+            }
+        }
+    }
+
+    /// 켜 두었는데 권한이 없으면(설치할 때 켰거나, 업데이트로 권한이 풀렸거나) 권한 창을 띄운다.
+    /// 허용하지 않은 사람에게 켤 때마다 묻지 않도록 실행 파일마다 한 번만 한다.
+    static func requestPermissionIfNeeded() {
+        guard PetPlacement.caretFade, !isTrusted,
+              let path = Bundle.main.executablePath,
+              let built = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date else { return }
+        let key = "claudepet_caret_asked_build"
+        guard UserDefaults.standard.double(forKey: key) != built.timeIntervalSince1970 else { return }
+        UserDefaults.standard.set(built.timeIntervalSince1970, forKey: key)
+        requestPermission()
     }
 
     init() {

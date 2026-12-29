@@ -15,6 +15,9 @@ echo -e "${BOLD}ClaudePet 제거 중...${NC}"
 # 실행 중인 프로세스 종료
 pkill -f "ClaudePet" 2>/dev/null && echo "  프로세스 종료" || true
 
+# 손쉬운 사용 권한 항목 삭제 (앱이 있어야 찾을 수 있어 번들보다 먼저)
+tccutil reset Accessibility com.claudepet.app > /dev/null 2>&1 || true
+
 # .app 번들 삭제
 if [ -d "$APP_BUNDLE" ]; then
     rm -rf "$APP_BUNDLE"

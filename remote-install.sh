@@ -190,7 +190,8 @@ echo "  1) 시스템 따름 (기본) / Follow system"
 echo "  2) 한국어"
 echo "  3) English"
 LANG_CHOICE=""
-read -r -p "  선택 (1/2/3, 엔터=1): " LANG_CHOICE < /dev/tty 2>/dev/null || LANG_CHOICE=""
+printf "  선택 (1/2/3, 엔터=1): "
+read -r LANG_CHOICE 2>/dev/null < /dev/tty || LANG_CHOICE=""
 echo
 case "$LANG_CHOICE" in
     2) defaults write com.claudepet.app claudepet_language -string "ko"; echo -e "${GREEN}  → 한국어${NC}" ;;
@@ -198,6 +199,32 @@ case "$LANG_CHOICE" in
     *) defaults delete com.claudepet.app claudepet_language 2>/dev/null || true; echo -e "${GREEN}  → 시스템 언어 따름${NC}" ;;
 esac
 echo "  (나중에 펫 우클릭 → 언어 메뉴에서 바꿀 수 있어요)"
+
+# ---- 글 쓰는 자리에서 투명해지기 (켜기/무시하기) ----
+# 한 번 고르면 기억하고 다시 묻지 않는다. 권한 창은 앱이 켜질 때 띄운다 (CaretLocator.requestPermissionIfNeeded)
+CARET_FADE=$(defaults read com.claudepet.app claudepet_caret_fade 2>/dev/null || true)
+if [ -z "$CARET_FADE" ]; then
+    echo ""
+    echo -e "${BOLD}글 쓰는 줄을 펫이 가리면 투명해지게 할까요? / Fade pets that cover the line you're typing on?${NC}"
+    echo "  손쉬운 사용 권한이 필요해요. 커서 위치만 보고, 쓴 글은 읽지 않아요."
+    echo "  Needs the Accessibility permission. It only looks at where the caret is, never at your text."
+    echo "  1) 켜기 / Turn on"
+    echo "  2) 무시하기 (기본) / Ignore"
+    printf "  선택 (1/2, 엔터=2): "
+    if read -r CARET_CHOICE 2>/dev/null < /dev/tty; then
+        if [ "$CARET_CHOICE" = "1" ]; then CARET_FADE=1; else CARET_FADE=0; fi
+        defaults write com.claudepet.app claudepet_caret_fade -int "$CARET_FADE"
+    fi
+    echo
+    if [ "$CARET_FADE" = "0" ]; then
+        echo -e "${GREEN}  → 무시하기${NC} (나중에 펫 우클릭 → 펫 배치 메뉴에서 켤 수 있어요)"
+    fi
+fi
+if [ "$CARET_FADE" = "1" ]; then
+    echo -e "${GREEN}  → 글 쓰는 자리에서 투명해지기: 켜짐 / On${NC}"
+    echo "  앱이 켜지고 권한 창이 뜨면 '시스템 설정 열기'를 누르고 ClaudePet을 켜 주세요. (업데이트할 때마다 다시 필요해요)"
+    echo "  When the app asks, click \"Open System Settings\" and switch ClaudePet on. (Needed again after each update)"
+fi
 
 # 기존 실행 중인 ClaudePet 종료 (open은 이미 실행 중이면 새 빌드를 띄우지 않고
 # 옛 프로세스만 활성화하므로, 재설치가 적용되려면 먼저 종료해야 함)

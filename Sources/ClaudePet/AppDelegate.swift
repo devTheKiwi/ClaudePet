@@ -129,6 +129,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         updateChecker.checkOnLaunch()
+
+        // "글 쓰는 자리에서 투명해지기"를 켜 뒀는데 권한이 없으면 안내 창을 띄운다.
+        // 첫 실행 연동 팝업(2초 뒤)이 떠 있으면 거기에 답한 다음에 이어서 뜬다
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { CaretLocator.requestPermissionIfNeeded() }
+
         // 6시간마다 재확인 — 앱을 계속 켜둬도 새 버전을 알 수 있게 (최신이면 조용히)
         Timer.scheduledTimer(withTimeInterval: 6 * 60 * 60, repeats: true) { [weak self] _ in
             self?.updateChecker.checkPeriodic()
