@@ -291,9 +291,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(skinType.rawValue, forKey: "claudepet_skin")
         rebuildStatusMenu()
 
-        let msg = L10n.skinChanged(skinType)
-        if let session = sessions.values.first {
-            showSpeech(msg, for: session)
+        // 계절 옷은 감자만 입는다. 갈아입은 감자가 말하고, 고구마뿐이면 왜 그대로인지 알려 준다
+        if let potato = sessions.values.first(where: { $0.petWindow.petView.kind == .potato }) {
+            showSpeech(L10n.skinChanged(skinType), for: potato)
+        } else if let session = sessions.values.first {
+            showSpeech(L10n.skinPotatoOnly, for: session)
         }
     }
 
@@ -1313,12 +1315,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // idle: 기본 멘트 + 모델 멘트 + (스킨에 따라) 에디션 멘트를 가중치 있게 섞기
         // Codex 펫은 모델 멘트("나는 Claude!")를 쓰지 않는다
         var pool = L10n.idleMessages + (session.agent == .codex ? [] : [modelMessage()])
-        switch session.petWindow.petView.skin {
+        let view = session.petWindow.petView
+        switch view.kind == .potato ? view.skin : .basic {   // 고구마는 계절 옷을 안 입으니 그 말도 하지 않는다
         case .summer: pool += L10n.summerMessages + L10n.summerMessages   // 여름 멘트 자주
         case .spring: pool += L10n.springMessages + L10n.springMessages   // 봄 멘트 자주
         case .autumn: pool += L10n.autumnMessages + L10n.autumnMessages   // 가을 멘트 자주
         case .winter:   // 겨울 멘트 자주 + 펫 모습(루돌프·산타 모자·귀도리)마다 자기 말
-            let view = session.petWindow.petView
             let look = L10n.winterLookMessages(desktop: view.petMode == .desktop, hat: view.winterHat)
             pool += L10n.winterMessages + L10n.winterMessages + look + look
         case .basic: break

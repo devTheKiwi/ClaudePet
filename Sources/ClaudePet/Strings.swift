@@ -238,6 +238,7 @@ struct L10n {
         case .basic: return isKorean ? "기본 스킨으로 돌아왔어!" : "Back to default skin!"
         }
     }
+    static var skinPotatoOnly: String { isKorean ? "계절 옷은 감자만 입어! 🥔" : "Only potatoes dress up for the season! 🥔" }
 
     // MARK: - 우클릭 메뉴
 
