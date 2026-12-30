@@ -1,10 +1,33 @@
 import Cocoa
+import ClaudePetCore
 
 // MARK: - Pet Mode
 
 enum PetMode {
     case code
     case desktop
+}
+
+// MARK: - Pet Kind
+
+/// 펫 그림 종류: 감자(기본) · 고구마(그리기는 PetGoguma.swift). "펫 모양" 메뉴에서 고른다.
+enum PetKind {
+    case potato
+    case goguma
+
+    init(_ shape: PetShape) {
+        switch shape {
+        case .potato: self = .potato
+        case .goguma: self = .goguma
+        }
+    }
+
+    var shape: PetShape {
+        switch self {
+        case .potato: return .potato
+        case .goguma: return .goguma
+        }
+    }
 }
 
 // MARK: - Winter Hat (겨울 에디션 세션 펫 모자)
@@ -136,19 +159,19 @@ class PetWindow: NSWindow {
         }
     }
 
-    init(sessionId: String, color: PetColor, startX: CGFloat? = nil) {
+    init(sessionId: String, color: PetColor, kind: PetKind = .potato, startX: CGFloat? = nil) {
         self.sessionId = sessionId
 
         let screen = PetPlacement.screen ?? NSScreen.main!
         let visibleFrame = screen.visibleFrame
-        let petSize = NSSize(width: 96, height: 64)
+        let petSize = NSSize(width: 96, height: kind.shape.windowHeight)
 
         let x = startX ?? CGFloat.random(in: visibleFrame.origin.x...(visibleFrame.maxX - petSize.width))
         let y = visibleFrame.origin.y
 
         let frame = NSRect(origin: NSPoint(x: x, y: y), size: petSize)
 
-        petView = PetView(frame: NSRect(origin: .zero, size: petSize), color: color)
+        petView = PetView(frame: NSRect(origin: .zero, size: petSize), color: color, kind: kind)
 
         super.init(
             contentRect: frame,
@@ -212,8 +235,9 @@ class PetWindow: NSWindow {
 // MARK: - Pet View
 
 class PetView: NSView {
-    private var state: PetState = .idle
-    private var animationFrame: Double = 0   // 1/15초에 1씩. 크게 그릴 때(pose)는 그 사이 값도 쓴다
+    let kind: PetKind
+    var state: PetState = .idle
+    var animationFrame: Double = 0   // 1/15초에 1씩. 크게 그릴 때(pose)는 그 사이 값도 쓴다
 
     // MARK: 등장·퇴장 장면
     // 감자라 땅에서 나고 땅으로 돌아간다.
@@ -272,6 +296,18 @@ class PetView: NSView {
                 self.sproutScale = 0
             }
         }
+    }
+
+    /// 등장·퇴장 장면이 진행 중인가. 펫 모양을 바꿀 때 창 바꿔 끼우기를 장면이 끝난 뒤로 미룬다.
+    var isStaging: Bool { stageTimer != nil }
+
+    /// 이 뷰가 쓰던 타이머를 모두 멈춘다(창을 새로 바꿔 끼운 뒤 옛 창이 남지 않게).
+    func shutdown() {
+        animationTimer?.invalidate()
+        behaviorTimer?.invalidate()
+        stateTimer?.invalidate()
+        stageTimer?.invalidate()
+        animationTimer = nil; behaviorTimer = nil; stateTimer = nil; stageTimer = nil
     }
 
     /// 타이머 없이 원하는 순간의 모습으로 놓는다 — 화면 전체 장면(Show.swift)이 같은 그림을 크게 찍을 때 쓴다.
@@ -359,11 +395,11 @@ class PetView: NSView {
     var showTimer: Bool = true
 
     // 세션별 색상
-    private let bodyColor: NSColor
-    private let bodyDarkColor: NSColor
-    private let footColor: NSColor
-    private let eyeWhite = NSColor.white
-    private let pupilColor = NSColor(red: 0.15, green: 0.15, blue: 0.15, alpha: 1.0)
+    let bodyColor: NSColor
+    let bodyDarkColor: NSColor
+    let footColor: NSColor
+    let eyeWhite = NSColor.white
+    let pupilColor = NSColor(red: 0.15, green: 0.15, blue: 0.15, alpha: 1.0)
 
     // 봄 에디션 파티클
     private var petals: [Petal] = []
@@ -381,7 +417,8 @@ class PetView: NSView {
     private var snowflakes: [Petal] = []
     private let maxSnowflakes = 8
 
-    init(frame: NSRect, color: PetColor) {
+    init(frame: NSRect, color: PetColor, kind: PetKind = .potato) {
+        self.kind = kind
         self.bodyColor = color.body
         self.bodyDarkColor = color.bodyDark
         self.footColor = color.foot
@@ -524,6 +561,11 @@ class PetView: NSView {
         case .excited:
             bounceY = sin(animationFrame * 0.5) * 3
             footOffset = cos(animationFrame * 0.5) * 2
+        }
+
+        if kind == .goguma {
+            drawGoguma(context: context, centerX: centerX, bounceY: bounceY, footOffset: footOffset)
+            return
         }
 
         let bodyY = baseY + 10 + bounceY
@@ -1205,7 +1247,7 @@ class PetView: NSView {
         return String(format: "%02d:%02d", totalMins, workingSeconds % 60)
     }
 
-    private func drawTimeBadge(bodyX: CGFloat, headTopY: CGFloat, bounceY: CGFloat) {
+    func drawTimeBadge(bodyX: CGFloat, headTopY: CGFloat, bounceY: CGFloat) {
         let timeText = PetView.timeBadgeText(workingSeconds: workingSeconds, isDesktop: petMode == .desktop)
 
         let font = NSFont.systemFont(ofSize: 8, weight: .semibold)
@@ -1244,7 +1286,8 @@ class PetView: NSView {
     // MARK: - Glasses (Desktop Mode)
 
     /// 동그란 검정 뿔테 — 렌즈가 눈 흰자(7×8)를 1.9pt 여유로 감싼다 (지름 약 11.8pt, 가운데서 두 테가 살짝 맞닿음)
-    private func drawGlasses(centerX: CGFloat, leftEyeX: CGFloat, rightEyeX: CGFloat, eyeY: CGFloat) {
+    /// goguma: 고구마는 몸이 좁아 다리를 렌즈 바깥으로 짧게 두고, 브릿지를 두 눈 사이에 맞춘다.
+    func drawGlasses(centerX: CGFloat, leftEyeX: CGFloat, rightEyeX: CGFloat, eyeY: CGFloat, goguma: Bool = false) {
         let pad: CGFloat = 1.9
         let lensW = 7 + pad * 2
         let lensH = 8 + pad * 2
@@ -1263,15 +1306,15 @@ class PetView: NSView {
         temples.lineWidth = 1.3
         temples.lineCapStyle = .round
         temples.move(to: NSPoint(x: lensXs[0] - 0.4, y: eyeY + 6.2))
-        temples.line(to: NSPoint(x: centerX - 15.5, y: eyeY + 7))
+        temples.line(to: NSPoint(x: goguma ? lensXs[0] - 0.4 - 3.1 : centerX - 15.5, y: eyeY + 7))
         temples.move(to: NSPoint(x: lensXs[1] + lensW + 0.4, y: eyeY + 6.2))
-        temples.line(to: NSPoint(x: centerX + 15.5, y: eyeY + 7))
+        temples.line(to: NSPoint(x: goguma ? lensXs[1] + lensW + 0.4 + 3.1 : centerX + 15.5, y: eyeY + 7))
         temples.stroke()
 
         // 브릿지 (위로 살짝 휜 곡선)
         let start = NSPoint(x: lensXs[0] + lensW, y: eyeY + 5.6)
         let end = NSPoint(x: lensXs[1], y: eyeY + 5.6)
-        let peak = NSPoint(x: centerX + 0.5, y: eyeY + 7)
+        let peak = NSPoint(x: goguma ? (leftEyeX + rightEyeX) / 2 + 3.5 : centerX + 0.5, y: eyeY + 7)
         let bridge = NSBezierPath()
         bridge.lineWidth = 1.5
         bridge.lineCapStyle = .round
