@@ -98,7 +98,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// Codex 데스크톱 앱이 떠 있는 동안만 있는 메인 펫("desktop" 과 같은 역할)
     static let codexDesktopId = "codex-desktop"
     var codexDesktopWasRunning: Bool = false
-    var codexDesktopStartTime: Date?
     var lastTokenMilestone: Int = 0
     var lastMilestoneDate: String = ""
 
@@ -682,14 +681,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateSessionTimes() {
         for (id, session) in sessions {
-            if id == Self.codexDesktopId {
-                // Codex 데스크톱: 켜진 시점부터 계속 카운트 (Claude 데스크톱 펫과 같다)
-                if let start = codexDesktopStartTime {
-                    sessions[id]?.petWindow.petView.workingSeconds = Int(Date().timeIntervalSince(start))
-                    sessions[id]?.petWindow.petView.showTimer = showTimerEnabled
-                }
-                continue
-            }
+            // Codex 메인 펫은 시간 뱃지가 없다. 옆의 Claude 메인 펫 뱃지는 "오늘 총 작업"인데 Codex 는 거기에 세지 않는다
+            if id == Self.codexDesktopId { continue }
             if id == "desktop" {
                 // Desktop: 메뉴의 "오늘 총 작업"과 같은 값(오늘 누적 작업 분)을 보여 준다
                 sessions[id]?.petWindow.petView.workingSeconds = timeTracker.todayTotalMinutes() * 60
@@ -933,7 +926,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let id = Self.codexDesktopId
 
         if isRunning && !codexDesktopWasRunning {
-            codexDesktopStartTime = Date()
             if sessions[id] == nil {
                 let kind = Self.petKind(of: .codex)
                 let color = PetColor.palette(for: kind)[0]
@@ -963,7 +955,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 bubbleWin.orderOut(nil)
                 petWin.petView.playExit { petWin.orderOut(nil) }
             }
-            codexDesktopStartTime = nil
         }
 
         codexDesktopWasRunning = isRunning
