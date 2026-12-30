@@ -369,12 +369,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return [timerToggle, skinItem, langItem, placementMenuItem(), idleHideMenuItem()]
     }
 
-    // MARK: - 연말 선물
+    // MARK: - 연말 선물과 새해 복주머니
 
-    /// 선물을 열어 본 다음부터 새해 전까지만 나온다 (NewYear.swift). 펫 우클릭 메뉴에서는 그 펫이 주인공이 된다
+    /// 열어 본 다음부터 철이 지날 때까지만 나온다 (NewYear.swift). 펫 우클릭 메뉴에서는 그 펫이 주인공이 된다
     private func giftReplayItem(sessionId: String? = nil) -> NSMenuItem? {
-        guard newYearParty.canReplay else { return nil }
-        let item = NSMenuItem(title: L10n.menuGiftReplay, action: #selector(replayGift(_:)), keyEquivalent: "")
+        guard let title = newYearParty.replayTitle else { return nil }
+        let item = NSMenuItem(title: title, action: #selector(replayGift(_:)), keyEquivalent: "")
         item.target = self
         item.representedObject = sessionId
         return item
@@ -578,7 +578,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self?.updateSessionTimes()
             PetPlacement.refreshDockScreen()
         }
-        // 15fps로 말풍선 위치 추적 + 커서 근처 펫 반투명 + 새해 선물 상자
+        // 15fps로 말풍선 위치 추적 + 커서 근처 펫 반투명 + 선물 상자·복주머니
         Timer.scheduledTimer(withTimeInterval: 1.0 / 15.0, repeats: true) { [weak self] _ in
             self?.updateBubblePositions()
             self?.updateHoverFade()

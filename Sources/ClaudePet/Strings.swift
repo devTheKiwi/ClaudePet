@@ -35,12 +35,15 @@ struct L10n {
     }
     static var bye: String { isKorean ? "바이바이~" : "Bye bye~" }
 
-    // MARK: - 연말 선물 (2026 → 2027)
+    // MARK: - 연말 선물과 새해 복주머니 (2026 → 2027)
 
     static var giftLabel: String { isKorean ? "눌러 봐!" : "Open me!" }
-    static var newYearGreeting: String { isKorean ? "올 한 해 수고 많았어!" : "Great work this year!" }
-    static var newYearWish: String { isKorean ? "내년에도 잘 부탁해!" : "Let's do it again next year!" }
+    static var yearEndGreeting: String { isKorean ? "올 한 해 수고 많았어!" : "Great work this year!" }
+    static var yearEndWish: String { isKorean ? "내년에도 잘 부탁해!" : "Let's do it again next year!" }
     static var menuGiftReplay: String { isKorean ? "🎁 선물 다시 보기" : "🎁 Open the gift again" }
+    static var newYearGreeting: String { isKorean ? "새해 복 많이 받아!" : "Happy New Year!" }
+    static var newYearWish: String { isKorean ? "올해도 잘 부탁해!" : "Let's have a great year!" }
+    static var menuSunriseReplay: String { isKorean ? "🌅 해돋이 다시 보기" : "🌅 Watch the sunrise again" }
 
     // MARK: - 도구별 알림
 

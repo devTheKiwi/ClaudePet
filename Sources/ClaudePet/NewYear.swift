@@ -1,41 +1,55 @@
 import Cocoa
 import SpriteKit
 
-// 연말 선물 (2026 → 2027)
+// 연말 선물과 새해 복주머니 (2026 → 2027)
 //
-// 업데이트하고 나면 펫 머리 위에 선물 상자가 뜬다. 누를 때까지 따라다니고, 한 번 누르면 다시는 안 뜬다.
-// 누르면 펫들이 땅속으로 쏙 들어갔다가, 상자를 이고 있던 펫이 커다랗게 튀어나와 불꽃놀이 속에서 뛰고 윙크한다.
-// 열어 본 다음에는 메뉴의 "선물 다시 보기"로 또 볼 수 있다. 2027년 1월 1일이 되면 상자도 메뉴도 사라진다.
+// 펫 머리 위에 연말에는 선물 상자가, 새해에는 복주머니가 뜬다. 누를 때까지 따라다니고, 한 번 누르면 다시는 안 뜬다.
+// 누르면 펫들이 땅속으로 쏙 들어가고 화면 전체에 장면이 펼쳐진다. 열어 본 다음에는 메뉴의 "다시 보기"로 또 볼 수 있다.
 //
-// - 큰 펫은 새로 그리지 않는다. 바탕화면의 PetView 가 그리는 그림을 그대로 크게 찍는다.
-// - 장면은 시각 t 로만 정해진다(난수도 씨앗이 고정). 그래서 아무 순간이나 그려서 확인할 수 있고,
-//   Windows 의 renderer/newyear.ts 가 같은 식·같은 숫자로 같은 장면을 그린다.
+// - 연말 선물: 상자를 이고 있던 펫이 커다랗게 튀어나와 불꽃놀이 속에서 뛰고 윙크한다 (이 파일 아래쪽)
+// - 새해 복주머니: 펫들 뒤로 새해 첫 해가 떠오른다 (Sunrise.swift)
+// 두 장면이 같이 쓰는 것은 Show.swift 에 있다.
 
 // MARK: - 언제 띄우고 언제 여는지
 
+/// 철에 맞춰 펫 머리 위에 뜨는 것
+enum Surprise {
+    /// 연말 선물 상자. "올 한 해 수고 많았어"는 올해 안에만 맞는 인사라, 새해가 되는 순간 복주머니로 바뀐다
+    case gift
+    /// 새해 복주머니. 1월 1일부터 일주일(7일까지)만 두고, 지나면 다시 보기까지 치운다
+    case sunrise
+
+    private static let newYear = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2027, month: 1, day: 1))!
+    private static let sunriseEnd = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2027, month: 1, day: 8))!
+
+    static var now: Surprise? {
+        let date = Date()
+        return date < newYear ? .gift : date < sunriseEnd ? .sunrise : nil
+    }
+
+    private var openedKey: String { self == .gift ? "claudepet_newyear_2027_opened" : "claudepet_sunrise_2027_opened" }
+    var opened: Bool { UserDefaults.standard.bool(forKey: openedKey) }
+    func markOpened() { UserDefaults.standard.set(true, forKey: openedKey) }
+}
+
 final class NewYearParty {
-    private static let openedKey = "claudepet_newyear_2027_opened"
-    /// "올 한 해 수고 많았어"는 올해 안에만 맞는 인사라, 새해가 되는 순간 상자도 다시 보기도 치운다
-    static let newYear = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2027, month: 1, day: 1))!
     private static let friendCount = 4
 
-    private var unopened = !UserDefaults.standard.bool(forKey: openedKey)
     private let launchedAt = Date()
     private var gift: GiftWindow?
     private weak var holder: PetWindow?   // 상자를 이고 있는 펫
     private var show: NewYearShow?
 
-    /// 상자를 열어 본 다음부터 새해 전까지 메뉴에 "다시 보기"를 둔다
-    var canReplay: Bool { !unopened && Date() < Self.newYear }
+    /// 열어 본 다음부터 철이 지날 때까지 메뉴에 둘 "다시 보기". 둘 때가 아니면 nil
+    var replayTitle: String? {
+        guard let surprise = Surprise.now, surprise.opened else { return nil }
+        return surprise == .gift ? L10n.menuGiftReplay : L10n.menuSunriseReplay
+    }
 
     /// 말풍선 위치·투명해지기와 같은 15fps 타이머에서 부른다
     func tick(pets sessions: @autoclosure () -> [PetSession], caretZone: NSRect?) {
         guard show == nil else { return }   // 상자는 장면이 이어받는다
-        guard unopened, Date() < Self.newYear else {
-            gift?.orderOut(nil)
-            gift = nil
-            return
-        }
+        guard let surprise = Surprise.now, !surprise.opened else { return dropGift() }
         guard Date().timeIntervalSince(launchedAt) > 5 else { return }   // 첫인사가 끝난 다음에
 
         // 이고 있던 펫이 떠나면 가장 오래된 펫이 이어받는다
@@ -47,7 +61,8 @@ final class NewYearParty {
         }
         holder = pet.petWindow
 
-        let gift = self.gift ?? GiftWindow()
+        if gift?.surprise != surprise { dropGift() }   // 새해가 되는 순간 상자가 복주머니로 바뀐다
+        let gift = self.gift ?? GiftWindow(surprise)
         self.gift = gift
         gift.onOpen = { [weak self] in self?.open(pets: pets) }
         let bubble = pet.speechBubble
@@ -59,29 +74,30 @@ final class NewYearParty {
     }
 
     private func open(pets: [PetSession]) {
-        guard unopened, show == nil, let gift, let screen = gift.screen ?? PetPlacement.screen else { return }
-        unopened = false
-        UserDefaults.standard.set(true, forKey: Self.openedKey)
-        start(pets, giftAt: gift.boxPoint, on: screen)
+        guard show == nil, let gift, !gift.surprise.opened, let screen = gift.screen ?? PetPlacement.screen else { return }
+        gift.surprise.markOpened()
+        start(gift.surprise, pets, giftAt: gift.boxPoint, on: screen)
     }
 
-    /// 메뉴의 "선물 다시 보기". 우클릭한 펫이 주인공이고, 메뉴바에서 누르면 가장 오래된 펫이 주인공이다
+    private func dropGift() {
+        gift?.orderOut(nil)
+        gift = nil
+    }
+
+    /// 메뉴의 "다시 보기". 우클릭한 펫이 주인공이고, 메뉴바에서 누르면 가장 오래된 펫이 주인공이다
     func replay(hero: PetWindow?, pets: [PetSession]) {
-        guard canReplay, show == nil, let area = PetPlacement.screen ?? NSScreen.main else { return }
+        guard let surprise = Surprise.now, surprise.opened, show == nil, let area = PetPlacement.screen ?? NSScreen.main else { return }
         let oldest = pets.filter { $0.petWindow.isVisible }.min { $0.sessionStart < $1.sessionStart }
         holder = hero ?? oldest?.petWindow
         // 펫이 다 숨어 있으면 화면 아래 가운데에서 연다
-        start(pets, giftAt: holder.map { GiftWindow.boxPoint(over: $0.frame) } ?? NSPoint(x: area.visibleFrame.midX, y: area.visibleFrame.minY + 60),
+        start(surprise, pets, giftAt: holder.map { GiftWindow.boxPoint(over: $0.frame) } ?? NSPoint(x: area.visibleFrame.midX, y: area.visibleFrame.minY + 60),
               on: holder?.screen ?? area)
     }
 
-    private func start(_ pets: [PetSession], giftAt point: NSPoint, on screen: NSScreen) {
-        let show = NewYearShow(frame: screen.frame, cast: cast(from: pets), giftAt: point)
+    private func start(_ surprise: Surprise, _ pets: [PetSession], giftAt point: NSPoint, on screen: NSScreen) {
+        let show = NewYearShow(surprise, frame: screen.frame, cast: cast(from: pets), giftAt: point)
         self.show = show
-        show.onShown = { [weak self] in   // 장면 속 상자가 보인 다음에 치워야 깜빡이지 않는다
-            self?.gift?.orderOut(nil)
-            self?.gift = nil
-        }
+        show.onShown = { [weak self] in self?.dropGift() }   // 장면 속 상자가 보인 다음에 치워야 깜빡이지 않는다
         let hidden = pets.map(\.petWindow).filter(\.isVisible)
         hidden.forEach { $0.petView.playExit() }
         show.onEnd = { [weak self] in
@@ -106,20 +122,13 @@ final class NewYearParty {
     }
 }
 
-/// 장면에 나오는 펫 하나. 스킨은 PetView 가 저장된 설정을 읽는다
-struct NewYearGuest {
-    let color: Int
-    let mode: PetMode
-    let hat: WinterHat
-}
+// MARK: - 선물 상자와 복주머니
 
-// MARK: - 선물 상자
-
-/// 상자 그림. 펫과 같은 칸 단위로 그린다 — (0, 0) 이 몸통 바닥 가운데, 위로 갈수록 +.
+/// 상자와 복주머니 그림. 펫과 같은 칸 단위로 그린다 — (0, 0) 이 바닥 가운데, 위로 갈수록 +.
 enum GiftArt {
     static let lidY: CGFloat = 17
 
-    private static func fill(_ hex: Int, _ rect: NSRect, radius: CGFloat = 0) {
+    static func fill(_ hex: Int, _ rect: NSRect, radius: CGFloat = 0) {
         color(hex).setFill()
         NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
     }
@@ -151,6 +160,18 @@ enum GiftArt {
         NSBezierPath(ovalIn: NSRect(x: -2.6, y: 4.4, width: 5.2, height: 5.2)).fill()
     }
 
+    /// 색종이 사이에 섞여 내리는 꼬마 감자. (0, 0) 이 가운데
+    static func drawPotato(_ context: CGContext, _ body: NSColor) {
+        context.setFillColor(body.cgColor)
+        context.fillEllipse(in: CGRect(x: -8, y: -6.8, width: 16, height: 13.6))
+        for x in [-2.4, 2.4] as [CGFloat] {
+            context.setFillColor(.white)
+            context.fillEllipse(in: CGRect(x: x - 1.9, y: -0.9, width: 3.8, height: 3.8))
+            context.setFillColor(CGColor(gray: 0.15, alpha: 1))
+            context.fillEllipse(in: CGRect(x: x - 0.75, y: -0.05, width: 1.9, height: 1.9))
+        }
+    }
+
     /// 윙크할 때 뿅 나오는 하트. (0, 0) 이 가운데
     static func drawHeart() {
         let heart = NSBezierPath()
@@ -170,12 +191,13 @@ enum GiftArt {
     }
 }
 
-/// 펫 머리 위에 떠 있는 상자 + "눌러 봐!" 말풍선. 눌러도 지금 쓰던 앱의 포커스를 뺏지 않는다.
+/// 펫 머리 위에 떠 있는 상자(복주머니) + "눌러 봐!" 말풍선. 눌러도 지금 쓰던 앱의 포커스를 뺏지 않는다.
 final class GiftWindow: NSPanel {
     static let boxScale: CGFloat = 1.15
     private static let boxRoom: CGFloat = 42     // 상자가 차지하는 높이 (리본·까딱임 포함)
     private static let bubbleHeight: CGFloat = 38
 
+    let surprise: Surprise
     var onOpen: (() -> Void)? {
         get { giftView.onOpen }
         set { giftView.onOpen = newValue }
@@ -196,13 +218,14 @@ final class GiftWindow: NSPanel {
     private let giftView: GiftView
     private var lift: CGFloat?   // 펫 창 바닥에서 상자까지 높이
 
-    init() {
+    init(_ surprise: Surprise) {
+        self.surprise = surprise
         let label = NSAttributedString(string: L10n.giftLabel, attributes: [
             .font: NSFont.systemFont(ofSize: 12, weight: .medium),
             .foregroundColor: NSColor(red: 0.2, green: 0.2, blue: 0.2, alpha: 1.0),
         ])
         let size = NSSize(width: max(64, ceil(label.size().width) + 28), height: Self.boxRoom + Self.bubbleHeight)
-        giftView = GiftView(frame: NSRect(origin: .zero, size: size), label: label, bubbleHeight: Self.bubbleHeight)
+        giftView = GiftView(surprise, frame: NSRect(origin: .zero, size: size), label: label, bubbleHeight: Self.bubbleHeight)
         super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear
@@ -232,12 +255,14 @@ final class GiftView: NSView {
     static let boxFloor: CGFloat = 5
     var onOpen: (() -> Void)?
 
+    private let surprise: Surprise
     private let bubble: SpeechBubbleView
     private let label: NSAttributedString
     private var time: CGFloat = 0
     private var zoom: CGFloat = 0   // 처음엔 0 에서 뿅 하고 커진다
 
-    init(frame: NSRect, label: NSAttributedString, bubbleHeight: CGFloat) {
+    init(_ surprise: Surprise, frame: NSRect, label: NSAttributedString, bubbleHeight: CGFloat) {
+        self.surprise = surprise
         self.label = label
         bubble = SpeechBubbleView(frame: NSRect(x: 0, y: frame.height - bubbleHeight, width: frame.width, height: bubbleHeight))
         super.init(frame: frame)
@@ -266,6 +291,7 @@ final class GiftView: NSView {
         context.translateBy(x: bounds.midX, y: Self.boxFloor + sin(time * 3) * 1.6)
         context.rotate(by: wiggle)
         context.scaleBy(x: GiftWindow.boxScale * zoom, y: GiftWindow.boxScale * zoom)
+        guard surprise == .gift else { return GiftArt.drawPouch(context) }
         GiftArt.drawBox()
         context.translateBy(x: 0, y: GiftArt.lidY)
         GiftArt.drawLid()
@@ -282,80 +308,10 @@ final class GiftView: NSView {
     override func accessibilityPerformPress() -> Bool { onOpen?(); return true }
 }
 
-// MARK: - 화면 전체 창
+// MARK: - 연말 장면에 놓을 것들 (newyear.ts 의 plan 과 같은 순서로 뽑아야 같은 자리에 놓인다)
 
-/// 화면을 덮는 투명한 창 하나. 클릭은 아래로 통과하고 포커스도 안 뺏는다. 장면이 끝나면 스스로 닫힌다.
-final class NewYearShow {
-    var onShown: (() -> Void)?
-    var onEnd: (() -> Void)?
-
-    private let window: NSPanel
-    private let scene: NewYearScene
-    private var watchdog: Timer?
-
-    init(frame: NSRect, cast: [NewYearGuest], giftAt gift: NSPoint) {
-        window = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.hasShadow = false
-        window.ignoresMouseEvents = true
-        window.level = .screenSaver
-        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
-        window.hidesOnDeactivate = false
-        window.isReleasedWhenClosed = false
-        window.setFrame(frame, display: false)
-
-        scene = NewYearScene(size: frame.size, pixels: window.backingScaleFactor, cast: cast,
-                             giftAt: CGPoint(x: gift.x - frame.minX, y: gift.y - frame.minY),
-                             still: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-    }
-
-    func start() {
-        let view = SKView(frame: NSRect(origin: .zero, size: window.frame.size))
-        view.allowsTransparency = true
-        view.ignoresSiblingOrder = true
-        view.preferredFramesPerSecond = 60
-        window.contentView = view
-        scene.onShown = { [weak self] in self?.onShown?() }
-        scene.onEnd = { [weak self] in DispatchQueue.main.async { self?.finish() } }   // 그리는 도중에 그 뷰를 치우지 않게
-        window.orderFrontRegardless()
-        view.presentScene(scene)
-        // 화면이 잠들거나 해서 장면이 멈춰도 창이 화면을 덮은 채 남지 않게
-        watchdog = Timer.scheduledTimer(withTimeInterval: Double(scene.duration) + 2, repeats: false) { [weak self] _ in self?.finish() }
-    }
-
-    private func finish() {
-        guard let end = onEnd else { return }
-        onEnd = nil
-        watchdog?.invalidate()
-        onShown?()
-        window.orderOut(nil)
-        (window.contentView as? SKView)?.presentScene(nil)
-        window.contentView = nil
-        end()
-    }
-}
-
-// MARK: - 장면에 놓을 것들 (newyear.ts 의 plan 과 같은 순서로 뽑아야 같은 자리에 놓인다)
-
-private func clamp(_ x: CGFloat, _ low: CGFloat = 0, _ high: CGFloat = 1) -> CGFloat { min(high, max(low, x)) }
-private func lerp(_ a: CGFloat, _ b: CGFloat, _ k: CGFloat) -> CGFloat { a + (b - a) * k }
-/// 0 → 1 로 가면서 살짝 넘쳤다 제자리
-private func pop(_ k: CGFloat) -> CGFloat { 1 + 2.7 * pow(k - 1, 3) + 1.7 * pow(k - 1, 2) }
-private let turn = CGFloat.pi * 2
-/// 주인공의 발이 n 번째로 땅에 닿는 때. 짝수 번째가 크게 뛰었다 내려오는 순간이다
-private func landing(_ n: CGFloat) -> CGFloat { n * .pi / 0.4 / 15 }
 /// 쿵 내려오면 2026 이 2027 로, 올해 인사가 내년 인사로 바뀐다
 private let changeAt = landing(8)
-
-private struct Dice {
-    var seed: UInt32
-    mutating func roll() -> CGFloat {
-        seed = seed &* 1664525 &+ 1013904223
-        return CGFloat(seed) / 4294967296
-    }
-    mutating func roll(_ low: CGFloat, _ high: CGFloat) -> CGFloat { low + (high - low) * roll() }
-}
 
 /// 좌표는 모두 왼쪽 위가 (0, 0), 아래로 갈수록 + (Windows 와 같은 식을 쓰려고). 화면에 놓을 때만 뒤집는다.
 private struct NewYearPlan {
@@ -490,22 +446,13 @@ private struct NewYearPlan {
     }
 }
 
-// MARK: - 장면
+// MARK: - 연말 장면
 
-final class NewYearScene: SKScene {
-    static let length: CGFloat = 8.8
-    private static let stills: [CGFloat] = [3.5, 5.85], stillEach: CGFloat = 2.8   // "동작 줄이기"를 켠 사람에겐 올해 한 장면, 내년 한 장면만
+final class NewYearScene: ShowScene {
     private static let winkAt = landing(10), winkFor: CGFloat = 1.1   // 멈춰 서서 윙크하고, 끝나면 이어서 뛴다
 
-    let duration: CGFloat
-    var onShown: (() -> Void)?
-    var onEnd: (() -> Void)?
-
-    private let still: Bool
-    private let pixels: CGFloat
     private let plan: NewYearPlan
     private let gift: CGPoint
-    private var startedAt: TimeInterval?
 
     private let dim: SKSpriteNode
     private let glows: [SKTexture]
@@ -521,10 +468,7 @@ final class NewYearScene: SKScene {
     private let hearts: [SKSpriteNode]
 
     init(size: CGSize, pixels: CGFloat, cast: [NewYearGuest], giftAt gift: CGPoint, still: Bool) {
-        self.still = still
-        self.pixels = pixels
         self.gift = CGPoint(x: gift.x, y: size.height - gift.y)
-        duration = still ? Self.stillEach * 2 : Self.length
         plan = NewYearPlan(width: size.width, height: size.height)
 
         dim = SKSpriteNode(texture: Self.dimTexture(size), size: size)
@@ -543,12 +487,12 @@ final class NewYearScene: SKScene {
         lid = Self.sprite(CGSize(width: 32, height: 40), anchorY: 0.5, scale: art, pixels: pixels) { GiftArt.drawLid() }
         hearts = [1.25, 0.66, 0.52].map { Self.sprite(CGSize(width: 15, height: 15), anchorY: 0.5, scale: unit * $0, pixels: pixels) { GiftArt.drawHeart() } }
 
-        greeting = Self.line(L10n.newYearGreeting, fill: .white, step: 0.055, in: size, pixels: pixels)
-        wish = Self.line(L10n.newYearWish, fill: GiftArt.color(0xFFE08A), step: 0.0385, in: size, pixels: pixels)
-        super.init(size: size)
+        let base = min(size.height * 0.082, size.width * 0.082), ink = NSColor(srgbRed: 16 / 255, green: 14 / 255, blue: 52 / 255, alpha: 0.85)
+        greeting = Self.line(L10n.yearEndGreeting, size: base, fill: .white, edge: ink, step: 0.055, in: size, pixels: pixels)
+        wish = Self.line(L10n.yearEndWish, size: base, fill: GiftArt.color(0xFFE08A), edge: ink, step: 0.0385, in: size, pixels: pixels)
+        // "동작 줄이기"를 켠 사람에겐 올해 한 장면, 내년 한 장면만
+        super.init(size: size, pixels: pixels, length: 8.8, stills: [3.5, 5.85], stillEach: 2.8, still: still)
 
-        backgroundColor = .clear
-        scaleMode = .fill
         dim.position = CGPoint(x: size.width / 2, y: size.height / 2)
         add(dim, z: 0)
 
@@ -578,39 +522,15 @@ final class NewYearScene: SKScene {
         add(lid, z: 7.1)
         for heart in hearts { add(heart, z: 9.5) }
 
-        for letter in greeting.letters + wish.letters {   // 테두리를 먼저 다 깔아야 옆 글자를 파먹지 않는다
-            add(letter.edge, z: 8)
-            add(letter.face, z: 8.1)
-        }
+        add(greeting, z: 8)
+        add(wish, z: 8)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
-    private func add(_ node: SKSpriteNode, z: CGFloat) {
-        node.zPosition = z
-        node.isHidden = true
-        addChild(node)
-    }
-
-    override func update(_ currentTime: TimeInterval) {
-        let start = startedAt ?? currentTime
-        startedAt = start
-        let t = CGFloat(currentTime - start)
-        if t > 0.05 {   // 세 장면쯤 지나면 확실히 화면에 나와 있다
-            onShown?()
-            onShown = nil
-        }
-        guard t < duration else {
-            onEnd?()
-            return
-        }
-        draw(at: still ? Self.stills[t < Self.stillEach ? 0 : 1] : t)
-        if still { alpha = clamp(t / 0.4) * (1 - clamp((t - duration + 0.6) / 0.6)) }
-    }
-
     // MARK: 시각 t 의 그림
 
-    func draw(at t: CGFloat) {
+    override func draw(at t: CGFloat) {
         let w = size.width
         let ending = 1 - clamp((t - 7.9) / 0.8), fade = clamp(t / 0.45) * ending
         show(dim, alpha: fade)
@@ -630,12 +550,12 @@ final class NewYearScene: SKScene {
         for (i, pet) in pets.enumerated() {
             if i == 0 {
                 let wink = t - Self.winkAt, closed = clamp(wink / 0.1) * (1 - clamp((wink - 0.92) / 0.12))
-                pet.jump(at: t, from: 0.6, frame: (t - clamp(wink, 0, Self.winkFor)) * 15, hop: 8, depth: 66, x: w / 2, wink: closed)
+                jump(pet, at: t, from: 0.6, frame: (t - clamp(wink, 0, Self.winkFor)) * 15, hop: 8, depth: 66, x: w / 2, wink: closed)
                 pet.node.zRotation = 0.075 * clamp(wink / 0.16) * (1 - clamp((wink - 0.92) / 0.2))   // 윙크하는 쪽으로 갸우뚱
                 drawHearts(wink, unit: unit)
             } else {
                 let side: CGFloat = i % 2 == 0 ? 1 : -1, away = 44 * unit * 0.86 * (i < 3 ? 1.02 : 1.66)
-                pet.jump(at: t, from: 0.95 + CGFloat(i - 1) * 0.12, frame: frame + CGFloat(i - 1) * 5.3, hop: 13, depth: 62, x: w / 2 + side * away)
+                jump(pet, at: t, from: 0.95 + CGFloat(i - 1) * 0.12, frame: frame + CGFloat(i - 1) * 5.3, hop: 13, depth: 62, x: w / 2 + side * away)
                 if away > w / 2 + 30 * pet.unit { pet.node.isHidden = true }   // 좁은 화면에서는 가운데 셋만
             }
         }
@@ -646,12 +566,22 @@ final class NewYearScene: SKScene {
         sprout.node.setScale(max(0.01, grown))
         sprout.node.zRotation = sin(t * 38) * 0.05
 
-        drawWords(t)
+        // 올해 인사가 위로 날아가고, 그 자리에 내년 인사가 튀어나온다
+        let y = plan.greetingY - greeting.size * 0.35, wave = plan.digitHeight * 0.01
+        draw(greeting, y: y, wave: wave, t, from: 2.15, goneFrom: changeAt)
+        draw(wish, y: y, wave: wave, t, from: changeAt + 0.14)
     }
 
-    private func show(_ node: SKSpriteNode, alpha: CGFloat) {
-        node.isHidden = alpha <= 0.01
-        node.alpha = alpha
+    /// 용수철처럼 튀어나와서, 앱의 '기뻐하기' 박자 그대로 작게·크게 번갈아 뛰다가 도로 들어간다
+    private func jump(_ pet: PetSprite, at t: CGFloat, from start: CGFloat, frame: CGFloat, hop: CGFloat, depth: CGFloat, x: CGFloat, wink: CGFloat = 0) {
+        let u = t - start, leaving = clamp((t - 7.55) / 0.5)
+        pet.node.isHidden = u < 0 || leaving >= 1
+        guard !pet.node.isHidden else { return }
+        let between = pet.shoot(frame: frame, face: PetFace(left: wink))
+        let out = 1 - exp(-5.4 * u) * cos(11.5 * u) - leaving * leaving * 1.3
+        let big: CGFloat = Int(frame * 0.4 / .pi) % 2 == 1 ? 1 : 0.25
+        let lift = abs(sin(frame * 0.4)) * hop * big * clamp((u - 0.7) / 0.3)
+        pet.node.position = CGPoint(x: x, y: 2 - (1 - out) * depth * pet.unit + (lift + between) * pet.unit)
     }
 
     /// 빛 한 점
@@ -776,47 +706,6 @@ final class NewYearScene: SKScene {
         }
     }
 
-    // MARK: 글자
-
-    private struct Line {
-        let letters: [(edge: SKSpriteNode, face: SKSpriteNode, x: CGFloat)]
-        let size: CGFloat
-        let step: CGFloat   // 한 글자씩 튀어나오는 간격
-    }
-
-    /// 한 줄을 한 글자씩 튀어나올 수 있게 따로 찍어 둔다
-    private static func line(_ text: String, fill: NSColor, step: CGFloat, in room: CGSize, pixels: CGFloat) -> Line {
-        var size = min(room.height * 0.082, room.width * 0.082)
-        size *= min(1, room.width * 0.88 / NewYearText(text, size: size, weight: .black).width)   // 세로 화면에서 긴 영어가 안 잘리게
-        let line = NewYearText(text, size: size, weight: .black), left = room.width / 2 - line.width / 2
-        let ink = NSColor(srgbRed: 16 / 255, green: 14 / 255, blue: 52 / 255, alpha: 0.85)
-        let letters = line.letters.map { letter in
-            let (edge, face) = letter.sprites(fill: fill, outline: ink, outlineWidth: size * 0.17, pixels: pixels)
-            return (edge: edge, face: face, x: left + letter.midX)
-        }
-        return Line(letters: letters, size: size, step: step * min(1, 8.2 / CGFloat(letters.count)))   // 글자가 많은 영어도 비슷한 시간에 다 나오게
-    }
-
-    /// 올해 인사가 위로 날아가고, 그 자리에 내년 인사가 튀어나온다
-    private func drawWords(_ t: CGFloat) {
-        draw(greeting, t, from: 2.15, goneFrom: changeAt)
-        draw(wish, t, from: changeAt + 0.14)
-    }
-
-    /// from 부터 한 글자씩 튀어나오고, goneFrom 부터 한 글자씩 위로 날아간다
-    private func draw(_ line: Line, _ t: CGFloat, from start: CGFloat, goneFrom: CGFloat = .infinity) {
-        let leaving = 1 - clamp((t - 7.35) / 0.45), y = plan.greetingY - greeting.size * 0.35   // 글자 가운데 높이
-        for (i, letter) in line.letters.enumerated() {
-            let n = CGFloat(i), k = clamp((t - start - n * line.step) / 0.34), gone = clamp((t - goneFrom - n * line.step * 0.3) / 0.22)
-            let wave = sin(t * 5 + n * 0.7) * plan.digitHeight * 0.01 * clamp(t - start - 0.85)
-            for node in [letter.edge, letter.face] {
-                show(node, alpha: clamp(k * 3) * (1 - gone) * leaving)
-                node.position = CGPoint(x: letter.x, y: size.height - (y + wave - gone * gone * line.size * 0.9))
-                node.setScale(max(0.01, pop(k)) * (1 - gone * 0.3))
-            }
-        }
-    }
-
     // MARK: 색종이와 꼬마 감자
 
     private func place(_ scrap: NewYearPlan.Scrap, _ node: SKSpriteNode, _ t: CGFloat, alpha: CGFloat) {
@@ -837,42 +726,6 @@ final class NewYearScene: SKScene {
         let paper = GiftArt.color(NewYearPlan.paper[scrap.color])
         node.color = facing < 0 ? paper.blended(withFraction: 0.2, of: GiftArt.color(0x14143C)) ?? paper : paper
         node.colorBlendFactor = 1
-    }
-
-    // MARK: 그림 조각
-
-    /// draw 가 (0, 0) 을 가로 가운데·anchorY 높이로 보고 그린 것을 스프라이트로 만든다
-    fileprivate static func sprite(_ room: CGSize, anchorY: CGFloat, scale: CGFloat, pixels: CGFloat, _ draw: () -> Void) -> SKSpriteNode {
-        let texture = picture(room, scale: scale * pixels) { context in
-            context.translateBy(x: room.width / 2, y: room.height * anchorY)
-            draw()
-        }
-        let node = SKSpriteNode(texture: texture, size: CGSize(width: room.width * scale, height: room.height * scale))
-        node.anchorPoint = CGPoint(x: 0.5, y: anchorY)
-        return node
-    }
-
-    fileprivate static func picture(_ room: CGSize, scale: CGFloat, _ draw: (CGContext) -> Void) -> SKTexture {
-        let context = canvas(room, scale: scale)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        draw(context)
-        NSGraphicsContext.restoreGraphicsState()
-        return texture(of: context)
-    }
-
-    fileprivate static func canvas(_ room: CGSize, scale: CGFloat) -> CGContext {
-        let width = max(1, Int(ceil(room.width * scale))), height = max(1, Int(ceil(room.height * scale)))
-        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        context.scaleBy(x: scale, y: scale)
-        return context
-    }
-
-    /// CGImage 를 거치면 SpriteKit 이 한 번 더 그려서 펫 하나에 5ms 가까이 걸린다. 픽셀을 그대로 넘기면 1ms 안쪽이다
-    fileprivate static func texture(of canvas: CGContext) -> SKTexture {
-        SKTexture(data: Data(bytes: canvas.data!, count: canvas.bytesPerRow * canvas.height),
-                  size: CGSize(width: canvas.width, height: canvas.height), flipped: true)
     }
 
     /// 가운데가 하얗게 타는 불빛
@@ -924,14 +777,8 @@ final class NewYearScene: SKScene {
         }
         let potatoes = PetColor.palette.map { color in
             picture(CGSize(width: 16, height: 13.6), scale: scale) { context in
-                context.setFillColor(color.body.cgColor)
-                context.fillEllipse(in: CGRect(x: 0, y: 0, width: 16, height: 13.6))
-                for x in [5.6, 10.4] as [CGFloat] {
-                    context.setFillColor(.white)
-                    context.fillEllipse(in: CGRect(x: x - 1.9, y: 5.9, width: 3.8, height: 3.8))
-                    context.setFillColor(CGColor(gray: 0.15, alpha: 1))
-                    context.fillEllipse(in: CGRect(x: x - 0.75, y: 6.75, width: 1.9, height: 1.9))
-                }
+                context.translateBy(x: 8, y: 6.8)
+                GiftArt.drawPotato(context, color.body)
             }
         }
         return (paper, dot, potatoes)
@@ -969,128 +816,5 @@ private final class SpritePool {
     func end() {
         guard used < before else { return }
         for node in nodes[used..<before] { node.isHidden = true }
-    }
-}
-
-// MARK: - 크게 찍은 펫
-
-/// 바탕화면 펫과 같은 PetView 그림을 크게 찍어 붙인다. 그림은 1초에 30번 새로 찍고, 뛰는 높이는 매 장면 맞춘다
-private final class PetSprite {
-    let node: SKSpriteNode
-    let unit: CGFloat   // 펫 그림 한 칸이 화면에서 몇 pt 인지
-
-    private let view: PetView
-    private let canvas: CGContext
-    private var shot = (frame: -1.0, wink: CGFloat(0))
-    /// 찍을 자리 (PetView 좌표, 가로 가운데 48). 모든 스킨이 x 20~77, y 4~67 안에 들어온다 —
-    /// 크게 뛰면 모자가 펫 창(높이 64) 위로 조금 나가서 창보다 높게 잡는다
-    private static let room = CGRect(x: 18, y: 2, width: 60, height: 67)
-    private static let ground: CGFloat = 4   // PetView 의 발이 닿는 높이
-
-    init(_ guest: NewYearGuest, unit: CGFloat, pixels: CGFloat) {
-        self.unit = unit
-        view = PetView(frame: NSRect(x: 0, y: 0, width: 96, height: 64), color: PetColor.palette[guest.color % PetColor.palette.count])
-        view.petMode = guest.mode
-        view.winterHat = guest.hat
-        view.showTimer = false
-        view.showsParticles = false
-        canvas = NewYearScene.canvas(Self.room.size, scale: unit * pixels)
-        canvas.translateBy(x: -Self.room.minX, y: -Self.room.minY)
-        node = SKSpriteNode(texture: nil, size: CGSize(width: Self.room.width * unit, height: Self.room.height * unit))
-        node.anchorPoint = CGPoint(x: 0.5, y: (Self.ground - Self.room.minY) / Self.room.height)
-    }
-
-    func shoot(frame: Double, wink: CGFloat = 0, sprout: CGFloat = 0) {
-        guard shot != (frame, wink) else { return }
-        shot = (frame, wink)
-        view.wink = wink
-        canvas.clear(Self.room)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: canvas, flipped: false)
-        canvas.saveGState()
-        view.pose(.happy, frame: frame, sprout: sprout)
-        view.draw(view.bounds)
-        canvas.restoreGState()
-        NSGraphicsContext.restoreGraphicsState()
-        node.texture = NewYearScene.texture(of: canvas)
-    }
-
-    /// 용수철처럼 튀어나와서, 앱의 '기뻐하기' 박자 그대로 작게·크게 번갈아 뛰다가 도로 들어간다
-    func jump(at t: CGFloat, from start: CGFloat, frame: CGFloat, hop: CGFloat, depth: CGFloat, x: CGFloat, wink: CGFloat = 0) {
-        let u = t - start, leaving = clamp((t - 7.55) / 0.5)
-        node.isHidden = u < 0 || leaving >= 1
-        guard !node.isHidden else { return }
-        let still = (frame * 2).rounded(.down) / 2
-        shoot(frame: Double(still), wink: wink)
-
-        let out = 1 - exp(-5.4 * u) * cos(11.5 * u) - leaving * leaving * 1.3
-        let big: CGFloat = Int(frame * 0.4 / .pi) % 2 == 1 ? 1 : 0.25
-        let lift = abs(sin(frame * 0.4)) * hop * big * clamp((u - 0.7) / 0.3)
-        let between = 5 * (abs(sin(frame * 0.4)) - abs(sin(still * 0.4)))   // 그림을 찍은 순간과 지금의 높이 차이
-        node.position = CGPoint(x: x, y: 2 - (1 - out) * depth * unit + (lift + between) * unit)
-    }
-}
-
-// MARK: - 글자
-
-/// 한 글자씩 튀어나올 수 있게 글자 윤곽을 따로 뽑는다
-private struct NewYearText {
-    struct Letter {
-        let path: CGPath
-        let midX: CGFloat
-        let size: CGFloat
-
-        func sprites(fill: NSColor, outline: NSColor, outlineWidth: CGFloat, pixels: CGFloat) -> (edge: SKSpriteNode, face: SKSpriteNode) {
-            let box = path.boundingBoxOfPath.insetBy(dx: -outlineWidth, dy: -outlineWidth)
-            // 가로는 글자 가운데, 세로는 글씨 높이의 가운데(기준선 위 0.35)를 중심으로 커지게 한다
-            let half = max(midX - box.minX, box.maxX - midX), middle = size * 0.35
-            let room = CGSize(width: half * 2, height: box.height)
-            func sprite(_ paint: (CGContext) -> Void) -> SKSpriteNode {
-                let texture = NewYearScene.picture(room, scale: pixels) { context in
-                    context.translateBy(x: half - midX, y: -box.minY)
-                    context.addPath(path)
-                    paint(context)
-                }
-                let node = SKSpriteNode(texture: texture, size: room)
-                node.anchorPoint = CGPoint(x: 0.5, y: (middle - box.minY) / box.height)
-                return node
-            }
-            let edge = sprite { context in
-                context.setLineJoin(.round)
-                context.setLineWidth(outlineWidth)
-                context.setStrokeColor(outline.cgColor)
-                context.strokePath()
-            }
-            let face = sprite { context in
-                context.setFillColor(fill.cgColor)
-                context.fillPath()
-            }
-            return (edge, face)
-        }
-    }
-
-    let letters: [Letter]
-    let width: CGFloat
-    private let size: CGFloat
-
-    init(_ text: String, size: CGFloat, weight: NSFont.Weight) {
-        self.size = size
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: size, weight: weight)]))
-        var letters: [Letter] = []
-        for run in CTLineGetGlyphRuns(line) as! [CTRun] {
-            let font = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] as! CTFont
-            let count = CTRunGetGlyphCount(run)
-            var glyphs = [CGGlyph](repeating: 0, count: count), places = [CGPoint](repeating: .zero, count: count), steps = [CGSize](repeating: .zero, count: count)
-            CTRunGetGlyphs(run, CFRange(), &glyphs)
-            CTRunGetPositions(run, CFRange(), &places)
-            CTRunGetAdvances(run, CFRange(), &steps)
-            for i in 0..<count {
-                var move = CGAffineTransform(translationX: places[i].x, y: places[i].y)
-                guard let path = CTFontCreatePathForGlyph(font, glyphs[i], &move), !path.isEmpty else { continue }   // 빈칸은 건너뛴다
-                letters.append(Letter(path: path, midX: places[i].x + steps[i].width / 2, size: size))
-            }
-        }
-        self.letters = letters
-        width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
     }
 }

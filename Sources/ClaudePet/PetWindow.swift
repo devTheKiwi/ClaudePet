@@ -50,6 +50,14 @@ struct Petal {
 
 // MARK: - Pet State
 
+/// 크게 찍을 때의 얼굴
+struct PetFace: Equatable {
+    var left: CGFloat = 0    // 왼쪽 눈이 감긴 정도 (0 = 뜸, 1 = 감음)
+    var right: CGFloat = 0
+    var asleep = false       // 감은 눈: 자는 눈(◡), 아니면 웃는 눈(◠)
+    var bow: CGFloat = 0     // 고개 숙인 정도 (0 ~ 1). 얼굴이 아래로 내려간다
+}
+
 enum PetState {
     case idle
     case walkingLeft
@@ -266,7 +274,7 @@ class PetView: NSView {
         }
     }
 
-    /// 타이머 없이 원하는 순간의 모습으로 놓는다 — 새해 선물(NewYear.swift)이 같은 그림을 크게 찍을 때 쓴다.
+    /// 타이머 없이 원하는 순간의 모습으로 놓는다 — 화면 전체 장면(Show.swift)이 같은 그림을 크게 찍을 때 쓴다.
     /// sprout 가 0보다 크면 펫 대신 그만큼 자란 싹만 보인다.
     func pose(_ state: PetState, frame: Double, sprout: CGFloat = 0) {
         self.state = state
@@ -276,8 +284,8 @@ class PetView: NSView {
     }
     /// 꽃잎·비눗방울·낙엽·눈을 같이 그릴지 (크게 찍을 때는 색종이가 대신해서 뺀다)
     var showsParticles = true
-    /// 윙크: 왼쪽 눈이 감긴 정도 (0 = 뜸, 1 = 감음)
-    var wink: CGFloat = 0
+    /// 크게 찍을 때의 얼굴 (바탕화면 펫은 늘 그대로 둔다)
+    var face = PetFace()
 
     /// 땅(baseY)에서 돋은 싹: 줄기 하나와 잎 두 장. scale 0~1.
     private func drawSprout(_ context: CGContext, centerX: CGFloat, groundY: CGFloat, scale: CGFloat) {
@@ -563,19 +571,21 @@ class PetView: NSView {
 
         NSBezierPath(roundedRect: NSRect(x: headX, y: headY, width: headWidth, height: headHeight), xRadius: 12, yRadius: 10).fill()
 
+        let faceY = bodyY - face.bow * 5
+
         // === 겨울 루돌프: 코 빛 (눈보다 먼저 깔아야 눈 흰자가 빛에 안 덮인다) ===
         if isRudolph {
-            drawRudolphNoseGlow(centerX: centerX, bodyY: bodyY)
+            drawRudolphNoseGlow(centerX: centerX, bodyY: faceY)
         }
 
         // === 눈 ===
-        let eyeY = bodyY + bodyHeight - 6
+        let eyeY = faceY + bodyHeight - 6
         let leftEyeX = centerX - 9
         let rightEyeX = centerX + 3
 
         eyeWhite.setFill()
-        if wink == 0 { NSBezierPath(ovalIn: NSRect(x: leftEyeX, y: eyeY, width: 7, height: 8)).fill() }
-        NSBezierPath(ovalIn: NSRect(x: rightEyeX, y: eyeY, width: 7, height: 8)).fill()
+        if face.left == 0 { NSBezierPath(ovalIn: NSRect(x: leftEyeX, y: eyeY, width: 7, height: 8)).fill() }
+        if face.right == 0 { NSBezierPath(ovalIn: NSRect(x: rightEyeX, y: eyeY, width: 7, height: 8)).fill() }
 
         // 동공
         pupilColor.setFill()
@@ -586,21 +596,22 @@ class PetView: NSView {
         default: pupilDx = sin(animationFrame * 0.1) * 1
         }
 
-        if wink == 0 { NSBezierPath(ovalIn: NSRect(x: leftEyeX + 2 + pupilDx, y: eyeY + 2.5, width: 3.5, height: 3.5)).fill() }
-        NSBezierPath(ovalIn: NSRect(x: rightEyeX + 2 + pupilDx, y: eyeY + 2.5, width: 3.5, height: 3.5)).fill()
+        if face.left == 0 { NSBezierPath(ovalIn: NSRect(x: leftEyeX + 2 + pupilDx, y: eyeY + 2.5, width: 3.5, height: 3.5)).fill() }
+        if face.right == 0 { NSBezierPath(ovalIn: NSRect(x: rightEyeX + 2 + pupilDx, y: eyeY + 2.5, width: 3.5, height: 3.5)).fill() }
 
         // === 겨울: 루돌프 빨간 코 / 세션 펫 볼터치 ===
         if isRudolph {
-            drawRudolphNose(centerX: centerX, bodyY: bodyY)
+            drawRudolphNose(centerX: centerX, bodyY: faceY)
         } else if skin == .winter {
-            drawWinterCheeks(centerX: centerX, bodyY: bodyY)
+            drawWinterCheeks(centerX: centerX, bodyY: faceY)
         }
 
         // === Desktop 모드: 동그란 뿔테 (겨울엔 루돌프라 안경을 벗는다) ===
         if petMode == .desktop && !isRudolph {
             drawGlasses(centerX: centerX, leftEyeX: leftEyeX, rightEyeX: rightEyeX, eyeY: eyeY)
         }
-        if wink > 0 { drawWink(eyeX: leftEyeX, eyeY: eyeY, pupilDx: pupilDx) }   // 안경알에 흐려지지 않게 안경 다음에
+        if face.left > 0 { drawShutEye(eyeX: leftEyeX, eyeY: eyeY, pupilDx: pupilDx, shut: face.left) }   // 안경알에 흐려지지 않게 안경 다음에
+        if face.right > 0 { drawShutEye(eyeX: rightEyeX, eyeY: eyeY, pupilDx: pupilDx, shut: face.right) }
 
         // === 작업 중 이펙트 ===
         if claudeStatus == .working {
@@ -636,21 +647,22 @@ class PetView: NSView {
         }
     }
 
-    // MARK: - Wink
+    // MARK: - 감은 눈
 
-    /// 감기는 눈: 흰자와 동공이 납작해지다가, 다 감기면 동공 색 둥근 선(◠) 하나가 된다
-    private func drawWink(eyeX: CGFloat, eyeY: CGFloat, pupilDx: CGFloat) {
-        guard wink < 0.75 else {
+    /// 감기는 눈: 흰자와 동공이 납작해지다가, 다 감기면 동공 색 둥근 선(웃는 눈 ◠, 자는 눈 ◡) 하나가 된다
+    private func drawShutEye(eyeX: CGFloat, eyeY: CGFloat, pupilDx: CGFloat, shut: CGFloat) {
+        guard shut < 0.75 else {
+            let ends: CGFloat = face.asleep ? 4.6 : 2.4, middle: CGFloat = face.asleep ? 0.4 : 6.6
             let lid = NSBezierPath()
             lid.lineWidth = 1.9
             lid.lineCapStyle = .round
-            lid.move(to: NSPoint(x: eyeX + 0.1, y: eyeY + 2.4))
-            lid.curve(to: NSPoint(x: eyeX + 6.9, y: eyeY + 2.4), controlPoint1: NSPoint(x: eyeX + 1.5, y: eyeY + 6.6), controlPoint2: NSPoint(x: eyeX + 5.5, y: eyeY + 6.6))
+            lid.move(to: NSPoint(x: eyeX + 0.1, y: eyeY + ends))
+            lid.curve(to: NSPoint(x: eyeX + 6.9, y: eyeY + ends), controlPoint1: NSPoint(x: eyeX + 1.5, y: eyeY + middle), controlPoint2: NSPoint(x: eyeX + 5.5, y: eyeY + middle))
             pupilColor.setStroke()
             lid.stroke()
             return
         }
-        let open = 1 - wink, middle = eyeY + 3.6
+        let open = 1 - shut, middle = eyeY + 3.6
         func flat(_ rect: NSRect) -> NSRect { NSRect(x: rect.minX, y: middle + (rect.minY - middle) * open, width: rect.width, height: rect.height * open) }
         eyeWhite.setFill()
         NSBezierPath(ovalIn: flat(NSRect(x: eyeX, y: eyeY, width: 7, height: 8))).fill()
