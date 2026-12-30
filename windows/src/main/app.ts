@@ -254,7 +254,8 @@ export class App {
       }
     }
 
-    // 토큰 마일스톤
+    // 토큰 다시 세기 (30초마다, 비동기) + 마일스톤
+    this.tokenTracker.refresh(Array.from(this.sessions.keys()));
     this.checkTokenMilestones();
 
     // Desktop 감지
@@ -401,7 +402,7 @@ export class App {
     }
 
     // 날짜 바뀌면 리셋 (자정, 슬립 복귀 등 안전)
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = new Date().toDateString();   // PC 시간대의 날짜 (toISOString 은 UTC 라 한국에선 아침 9시에 바뀐다)
     if (this.lastMilestoneDate !== todayStr) {
       this.lastTokenMilestone = 0;
       this.lastMilestoneDate = todayStr;
@@ -610,8 +611,8 @@ export class App {
     const sessionUsage = this.tokenTracker.usageForSession(this.findSessionId(session) || '');
     const todayUsage = this.tokenTracker.todayUsage();
     if (totalTokens(sessionUsage) > 0) {
-      const inp = sessionUsage.inputTokens + sessionUsage.cacheReadTokens;
       const out = sessionUsage.outputTokens;
+      const inp = totalTokens(sessionUsage) - out;
       menu.append(new MenuItem({
         label: S.menuTokenSession(formatTokens(totalTokens(sessionUsage)), formatTokens(inp), formatTokens(out)),
         enabled: false,

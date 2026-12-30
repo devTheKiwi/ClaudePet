@@ -314,7 +314,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return NSMenuItem(title: L10n.menuTodayWork(timeTracker.formatMinutes(totalMins)), action: nil, keyEquivalent: "")
     }
 
-    /// 오늘 토큰 합계 — todayUsage 는 캐시값이라 메뉴바 메뉴를 2초마다 다시 만들어도 가볍다
+    /// 오늘 토큰 합계 — todayUsage 는 이미 센 값이라 메뉴바 메뉴를 2초마다 다시 만들어도 가볍다
     private func todayTokensItem() -> NSMenuItem? {
         let todayUsage = tokenTracker.todayUsage()
         guard todayUsage.totalTokens > 0 else { return nil }
@@ -716,7 +716,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        // 토큰 마일스톤 체크
+        // 토큰 다시 세기 (30초마다 백그라운드에서) + 마일스톤 체크
+        tokenTracker.refresh(sessions: Array(sessions.keys))
         checkTokenMilestones()
 
         // Desktop 감지
@@ -1063,7 +1064,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if sessionUsage.totalTokens > 0 {
             let inLabel = L10n.isKorean ? "입력" : "In"
             let outLabel = L10n.isKorean ? "출력" : "Out"
-            menu.addItem(NSMenuItem(title: "🪙 \(L10n.isKorean ? "세션" : "Session"): \(TokenUsage.formatTokens(sessionUsage.totalTokens)) (\(inLabel) \(TokenUsage.formatTokens(sessionUsage.inputTokens + sessionUsage.cacheReadTokens)) / \(outLabel) \(TokenUsage.formatTokens(sessionUsage.outputTokens)))", action: nil, keyEquivalent: ""))
+            menu.addItem(NSMenuItem(title: "🪙 \(L10n.isKorean ? "세션" : "Session"): \(TokenUsage.formatTokens(sessionUsage.totalTokens)) (\(inLabel) \(TokenUsage.formatTokens(sessionUsage.totalTokens - sessionUsage.outputTokens)) / \(outLabel) \(TokenUsage.formatTokens(sessionUsage.outputTokens)))", action: nil, keyEquivalent: ""))
         }
         if let tokens = todayTokensItem() { menu.addItem(tokens) }
 
