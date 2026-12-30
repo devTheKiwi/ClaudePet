@@ -47,7 +47,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "ClaudePet"
+      "shortcutName": "ClaudePet",
+      "include": "installer.nsh"
     }
   }
 }
