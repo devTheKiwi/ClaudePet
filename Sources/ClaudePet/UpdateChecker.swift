@@ -19,17 +19,20 @@ class UpdateChecker {
     }
 
     private var lastCheckAt: Date?
+    /// 말풍선으로 마지막에 알린 새 버전과 그때
+    private var told: (version: String, at: Date)?
 
     /// 주기적/이벤트 재확인 — 새 버전일 때만 알림. 30분 쿨다운(깨어남·활성화 연타로 API 도배 방지)
-    func checkPeriodic() {
+    /// remindAfter: 이미 알린 버전은 이만큼 지나야 또 말한다 (자주 확인해도 같은 말을 자주 하지 않게)
+    func checkPeriodic(remindAfter: TimeInterval = 0) {
         if let last = lastCheckAt, Date().timeIntervalSince(last) < 1800 { return }
         lastCheckAt = Date()
         DispatchQueue.global().async { [weak self] in
-            self?.check(announceWhenCurrent: false)
+            self?.check(announceWhenCurrent: false, remindAfter: remindAfter)
         }
     }
 
-    private func check(announceWhenCurrent: Bool) {
+    private func check(announceWhenCurrent: Bool, remindAfter: TimeInterval = 0) {
         guard let url = URL(string: repoAPI) else {
             if announceWhenCurrent {
                 DispatchQueue.main.async { self.onResult?(L10n.isKorean ? "업데이트 확인 실패" : "Update check failed") }
@@ -57,7 +60,9 @@ class UpdateChecker {
 
             if self.isNewer(latest: latest, current: self.currentVersion) {
                 self.updateAvailable = true
-                // 새 버전 예고 멘트는 버전마다 한 번만 (6시간마다 다시 확인해도 반복하지 않게)
+                if let told = self.told, told.version == latest, Date().timeIntervalSince(told.at) < remindAfter { return }
+                self.told = (latest, Date())
+                // 새 버전 예고 멘트는 버전마다 한 번만 (다시 알릴 때도 반복하지 않게)
                 let teaser = defaults.string(forKey: "claudepet_teased_version") == latest ? nil : comment
                 if teaser != nil { defaults.set(latest, forKey: "claudepet_teased_version") }
                 DispatchQueue.main.async {

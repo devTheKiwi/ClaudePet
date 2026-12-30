@@ -135,11 +135,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // 첫 실행 연동 팝업(2초 뒤)이 떠 있으면 거기에 답한 다음에 이어서 뜬다
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { CaretLocator.requestPermissionIfNeeded() }
 
-        // 6시간마다 재확인 — 앱을 계속 켜둬도 새 버전을 알 수 있게 (최신이면 조용히)
-        Timer.scheduledTimer(withTimeInterval: 6 * 60 * 60, repeats: true) { [weak self] _ in
-            self?.updateChecker.checkPeriodic()
+        // 1시간마다 재확인 — 앱을 계속 켜둬도 새 버전을 금방 알 수 있게 (최신이면 조용히)
+        // 이미 알린 버전은 5.5시간이 지나야, 그러니까 여섯 번째 확인 때마다 다시 말한다
+        Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { [weak self] _ in
+            self?.updateChecker.checkPeriodic(remindAfter: 5.5 * 60 * 60)
         }
-        // 맥 잠금해제(깨어남)·앱 활성화 시 즉시 재확인 — 6시간 안 기다림 (쿨다운은 checkPeriodic 내부)
+        // 맥 잠금해제(깨어남)·앱 활성화 시 즉시 재확인 — 1시간 안 기다림 (쿨다운은 checkPeriodic 내부)
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.updateChecker.checkPeriodic() }

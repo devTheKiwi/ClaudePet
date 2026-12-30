@@ -23,16 +23,21 @@ export class UpdateChecker {
   }
 
   private lastCheckAt = 0;
+  /** 말풍선으로 마지막에 알린 새 버전과 그때 */
+  private told: { version: string; at: number } | null = null;
 
-  /** 주기적/이벤트 재확인 — 새 버전일 때만 알림. 30분 쿨다운(깨어남·포커스 연타로 API 도배 방지) */
-  checkPeriodic(): void {
+  /**
+   * 주기적/이벤트 재확인 — 새 버전일 때만 알림. 30분 쿨다운(깨어남·포커스 연타로 API 도배 방지)
+   * remindAfterMs: 이미 알린 버전은 이만큼 지나야 또 말한다 (자주 확인해도 같은 말을 자주 하지 않게)
+   */
+  checkPeriodic(remindAfterMs = 0): void {
     const now = Date.now();
     if (now - this.lastCheckAt < 30 * 60 * 1000) return;
     this.lastCheckAt = now;
-    this.check(false);
+    this.check(false, remindAfterMs);
   }
 
-  private async check(announceWhenCurrent: boolean): Promise<void> {
+  private async check(announceWhenCurrent: boolean, remindAfterMs = 0): Promise<void> {
     try {
       const res = await fetch(REPO_API, {
         headers: { 'User-Agent': 'ClaudePet-Windows' },
@@ -52,6 +57,8 @@ export class UpdateChecker {
 
       if (this.isNewer(latest, this.currentVersion)) {
         this.updateAvailable = true;
+        if (this.told?.version === latest && Date.now() - this.told.at < remindAfterMs) return;
+        this.told = { version: latest, at: Date.now() };
         this.onResult?.(S.updateAvailable(latest));
       } else {
         this.updateAvailable = false;

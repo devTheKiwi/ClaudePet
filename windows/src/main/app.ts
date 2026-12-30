@@ -71,9 +71,10 @@ export class App {
       if (first) this.showSpeech(first, msg);
     };
     this.updateChecker.checkOnLaunch();
-    // 6시간마다 재확인 — 앱을 계속 켜둬도 새 버전을 알 수 있게 (최신이면 조용히)
-    setInterval(() => this.updateChecker.checkPeriodic(), 6 * 60 * 60 * 1000);
-    // 절전 복귀(깨어남)·창 포커스 시 즉시 재확인 — 6시간 안 기다림 (쿨다운은 checkPeriodic 내부)
+    // 1시간마다 재확인 — 앱을 계속 켜둬도 새 버전을 금방 알 수 있게 (최신이면 조용히)
+    // 이미 알린 버전은 5.5시간이 지나야, 그러니까 여섯 번째 확인 때마다 다시 말한다
+    setInterval(() => this.updateChecker.checkPeriodic(5.5 * 60 * 60 * 1000), 60 * 60 * 1000);
+    // 절전 복귀(깨어남)·창 포커스 시 즉시 재확인 — 1시간 안 기다림 (쿨다운은 checkPeriodic 내부)
     powerMonitor.on('resume', () => this.updateChecker.checkPeriodic());
     app.on('browser-window-focus', () => this.updateChecker.checkPeriodic());
 
