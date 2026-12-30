@@ -77,12 +77,13 @@ extension PetView {
         body.setFill()
         gogumaBodyPath(cx: cx).fill()
 
-        // === 눈 ===
-        let eyeY: CGFloat = 34
+        // === 눈 (크게 찍는 장면에서는 감기도 하고, 고개를 숙이면 얼굴이 내려간다 — 감자와 같다) ===
+        let faceDy = -face.bow * 5
+        let eyeY: CGFloat = 34 + faceDy
         let leftEyeX = cx - 8, rightEyeX = cx + 2
         eyeWhite.setFill()
-        NSBezierPath(ovalIn: NSRect(x: leftEyeX, y: eyeY, width: 7, height: 8)).fill()
-        NSBezierPath(ovalIn: NSRect(x: rightEyeX, y: eyeY, width: 7, height: 8)).fill()
+        if face.left == 0 { NSBezierPath(ovalIn: NSRect(x: leftEyeX, y: eyeY, width: 7, height: 8)).fill() }
+        if face.right == 0 { NSBezierPath(ovalIn: NSRect(x: rightEyeX, y: eyeY, width: 7, height: 8)).fill() }
         pupilColor.setFill()
         let pupilDx: CGFloat
         switch state {
@@ -90,13 +91,13 @@ extension PetView {
         case .walkingRight: pupilDx = 1.5
         default: pupilDx = sin(Double(animationFrame) * 0.1) * 1
         }
-        NSBezierPath(ovalIn: NSRect(x: leftEyeX + 2 + pupilDx, y: eyeY + 2.5, width: 3.5, height: 3.5)).fill()
-        NSBezierPath(ovalIn: NSRect(x: rightEyeX + 2 + pupilDx, y: eyeY + 2.5, width: 3.5, height: 3.5)).fill()
+        if face.left == 0 { NSBezierPath(ovalIn: NSRect(x: leftEyeX + 2 + pupilDx, y: eyeY + 2.5, width: 3.5, height: 3.5)).fill() }
+        if face.right == 0 { NSBezierPath(ovalIn: NSRect(x: rightEyeX + 2 + pupilDx, y: eyeY + 2.5, width: 3.5, height: 3.5)).fill() }
 
         // === 껍질 주름 ===
         // 눈 위 하나만 둔다. 눈 아래에 가로 선을 두면 입처럼 읽힌다.
         let wrinkle = body.blended(withFraction: 0.22, of: black) ?? body
-        gogumaLine([NSPoint(x: cx - 10, y: 45), NSPoint(x: cx - 0.5, y: 43.9), NSPoint(x: cx + 9, y: 45)], width: 1.2, color: wrinkle)
+        gogumaLine([NSPoint(x: cx - 10, y: 45 + faceDy), NSPoint(x: cx - 0.5, y: 43.9 + faceDy), NSPoint(x: cx + 9, y: 45 + faceDy)], width: 1.2, color: wrinkle)
 
         // === 잔뿌리 자국 3개 ===
         let mark = body.blended(withFraction: 0.34, of: black) ?? body
@@ -116,6 +117,8 @@ extension PetView {
         if petMode == .desktop {
             drawGlasses(centerX: cx, leftEyeX: leftEyeX, rightEyeX: rightEyeX, eyeY: eyeY, goguma: true)
         }
+        if face.left > 0 { drawShutEye(eyeX: leftEyeX, eyeY: eyeY, pupilDx: pupilDx, shut: face.left) }   // 안경알에 흐려지지 않게 안경 다음에
+        if face.right > 0 { drawShutEye(eyeX: rightEyeX, eyeY: eyeY, pupilDx: pupilDx, shut: face.right) }
 
         // === 작업 중: 순 둘레를 도는 노란 점 3개 ===
         if claudeStatus == .working {

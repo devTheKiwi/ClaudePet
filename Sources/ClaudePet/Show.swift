@@ -223,6 +223,7 @@ class ShowScene: SKScene {
 
 /// 장면에 나오는 펫 하나. 스킨은 PetView 가 저장된 설정을 읽는다
 struct NewYearGuest {
+    let kind: PetKind
     let color: Int
     let mode: PetMode
     let hat: WinterHat
@@ -237,14 +238,15 @@ final class PetSprite {
     private let view: PetView
     private let canvas: CGContext
     private var last: Shot?
-    /// 찍을 자리 (PetView 좌표, 가로 가운데 48). 모든 스킨이 x 20~77, y 4~67 안에 들어온다 —
+    /// 찍을 자리 (PetView 좌표, 가로 가운데 48). 모든 스킨과 고구마가 x 20~77, y 4~67 안에 들어온다 —
     /// 크게 뛰면 모자가 펫 창(높이 64) 위로 조금 나가서 창보다 높게 잡는다
     private static let room = CGRect(x: 18, y: 2, width: 60, height: 67)
     private static let ground: CGFloat = 4   // PetView 의 발이 닿는 높이
 
     init(_ guest: NewYearGuest, unit: CGFloat, pixels: CGFloat) {
         self.unit = unit
-        view = PetView(frame: NSRect(x: 0, y: 0, width: 96, height: 64), color: PetColor.palette[guest.color % PetColor.palette.count])
+        let palette = PetColor.palette(for: guest.kind)
+        view = PetView(frame: NSRect(x: 0, y: 0, width: 96, height: guest.kind.shape.windowHeight), color: palette[guest.color % palette.count], kind: guest.kind)
         view.petMode = guest.mode
         view.winterHat = guest.hat
         view.showTimer = false

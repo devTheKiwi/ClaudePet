@@ -112,11 +112,12 @@ final class NewYearParty {
         let others = pets.filter { $0.petWindow !== holder }.sorted { $0.sessionStart < $1.sessionStart }
         let hero = pets.filter { $0.petWindow === holder }
         var cast = (hero + others.prefix(Self.friendCount)).map {
-            NewYearGuest(color: $0.colorIndex, mode: $0.petWindow.petView.petMode, hat: $0.petWindow.petView.winterHat)
+            NewYearGuest(kind: $0.petWindow.petView.kind, color: $0.colorIndex, mode: $0.petWindow.petView.petMode, hat: $0.petWindow.petView.winterHat)
         }
-        if cast.isEmpty { cast = [NewYearGuest(color: 0, mode: .code, hat: .santa)] }
+        let kind = AppDelegate.petKind(of: .claude)
+        if cast.isEmpty { cast = [NewYearGuest(kind: kind, color: 0, mode: .code, hat: .santa)] }
         for color in [1, 2, 3, 4, 5, 0] where cast.count < Self.friendCount + 1 && !cast.contains(where: { $0.color == color }) {
-            cast.append(NewYearGuest(color: color, mode: .code, hat: cast.last?.hat.other ?? .santa))
+            cast.append(NewYearGuest(kind: kind, color: color, mode: .code, hat: cast.last?.hat.other ?? .santa))
         }
         return cast
     }

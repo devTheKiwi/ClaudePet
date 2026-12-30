@@ -692,7 +692,7 @@ class PetView: NSView {
     // MARK: - 감은 눈
 
     /// 감기는 눈: 흰자와 동공이 납작해지다가, 다 감기면 동공 색 둥근 선(웃는 눈 ◠, 자는 눈 ◡) 하나가 된다
-    private func drawShutEye(eyeX: CGFloat, eyeY: CGFloat, pupilDx: CGFloat, shut: CGFloat) {
+    func drawShutEye(eyeX: CGFloat, eyeY: CGFloat, pupilDx: CGFloat, shut: CGFloat) {
         guard shut < 0.75 else {
             let ends: CGFloat = face.asleep ? 4.6 : 2.4, middle: CGFloat = face.asleep ? 0.4 : 6.6
             let lid = NSBezierPath()
