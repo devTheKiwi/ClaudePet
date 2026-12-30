@@ -1,10 +1,10 @@
 /**
- * 펫 머리 위 선물 상자 + "눌러 봐!" 말풍선 — NewYear.swift GiftView 포팅.
+ * 펫 머리 위 선물 상자(새해에는 복주머니) + "눌러 봐!" 말풍선 — NewYear.swift GiftView 포팅.
  * 창 자리는 메인(main/newyear.ts)이 펫을 따라 옮긴다.
  */
 
 import { drawBubble } from './bubble-art.js';
-import { BOX_SCALE, drawBox, drawLid, GiftLook, LID_Y } from './newyear-art.js';
+import { BOX_SCALE, drawBox, drawLid, drawPouch, GiftLook, LID_Y } from './newyear-art.js';
 
 const BUBBLE_HEIGHT = 38;
 const BOX_FLOOR = 5;   // 창 바닥에서 상자 바닥까지 (main/newyear.ts 와 같은 값)
@@ -12,7 +12,7 @@ const BOX_FLOOR = 5;   // 창 바닥에서 상자 바닥까지 (main/newyear.ts 
 const canvas = document.getElementById('gift') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
 
-let look: GiftLook = { label: '', skin: 'basic' };
+let look: GiftLook = { surprise: 'gift', label: '', skin: 'basic' };
 let time = 0;
 let zoom = 0;          // 처음엔 0 에서 뿅 하고 커진다
 let hovered = false;
@@ -55,6 +55,10 @@ function draw(): void {
   ctx.translate(w / 2, h - BOX_FLOOR - Math.sin(time * 3) * 1.6);
   ctx.rotate(-wiggle);
   ctx.scale(BOX_SCALE * zoom, BOX_SCALE * zoom);
+  if (look.surprise === 'sunrise') {
+    drawPouch(ctx);
+    return;
+  }
   drawBox(ctx);
   ctx.translate(0, -LID_Y);
   drawLid(ctx);

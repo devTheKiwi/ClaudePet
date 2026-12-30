@@ -261,7 +261,7 @@ export class App {
 
     // 트레이 갱신 (업데이트 있으면 배지 + 메뉴 항목)
     const updateVer = this.updateChecker.updateAvailable ? this.updateChecker.latestVersion : null;
-    this.tray.rebuildMenu(this.snapshotForTray(), updateVer, this.newYearParty.canReplay());
+    this.tray.rebuildMenu(this.snapshotForTray(), updateVer, this.newYearParty.replayLabel());
   }
 
   private snapshotForTray(): TraySessionEntry[] {
@@ -671,10 +671,11 @@ export class App {
 
     menu.append(new MenuItem({ type: 'separator' }));
 
-    // 연말 선물을 열어 본 다음부터 새해 전까지만. 우클릭한 펫이 주인공이 된다
-    if (this.newYearParty.canReplay()) {
+    // 연말 선물이나 새해 복주머니를 열어 본 다음부터 철이 지날 때까지만. 우클릭한 펫이 주인공이 된다
+    const replayLabel = this.newYearParty.replayLabel();
+    if (replayLabel) {
       menu.append(new MenuItem({
-        label: S.menuGiftReplay,
+        label: replayLabel,
         click: () => this.newYearParty.replay(this.sessions.values(), session.petWindow),
       }));
       menu.append(new MenuItem({ type: 'separator' }));

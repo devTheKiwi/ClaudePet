@@ -75,7 +75,7 @@ export class TimeTracker {
 const SETTINGS_PATH = path.join(os.homedir(), '.claudepet-windows', 'settings.json');
 
 export class UserSettings {
-  private data: { skin?: string; showTimer?: boolean; autoLaunch?: boolean; giftOpened?: boolean };
+  private data: { skin?: string; showTimer?: boolean; autoLaunch?: boolean; giftOpened?: boolean; sunriseOpened?: boolean };
 
   constructor() {
     this.data = this.load();
@@ -113,6 +113,15 @@ export class UserSettings {
   }
   set giftOpened(v: boolean) {
     this.data.giftOpened = v;
+    this.save();
+  }
+
+  /** 새해 복주머니(newyear.ts)를 열어 봤는지 */
+  get sunriseOpened(): boolean {
+    return this.data.sunriseOpened === true;
+  }
+  set sunriseOpened(v: boolean) {
+    this.data.sunriseOpened = v;
     this.save();
   }
 

@@ -51,11 +51,13 @@ export const formatMinutes = (totalMins: number): string => {
 };
 export const bye = isKorean ? '바이바이~' : 'Bye bye~';
 
-// MARK: - 연말 선물 (2026 → 2027)
+// MARK: - 연말 선물과 새해 복주머니 (2026 → 2027)
 
 export const giftLabel = isKorean ? '눌러 봐!' : 'Open me!';
 export const yearEndGreeting = isKorean ? '올 한 해 수고 많았어!' : 'Great work this year!';
 export const yearEndWish = isKorean ? '내년에도 잘 부탁해!' : "Let's do it again next year!";
+export const newYearGreeting = isKorean ? '새해 복 많이 받아!' : 'Happy New Year!';
+export const newYearWish = isKorean ? '올해도 잘 부탁해!' : "Let's have a great year!";
 
 // MARK: - Tool messages
 
@@ -287,6 +289,7 @@ export const menuSkin       = isKorean ? '스킨'         : 'Skins';
 export const menuUpdate     = isKorean ? '업데이트!'    : 'Update!';
 export const menuQuit       = isKorean ? '종료'         : 'Quit';
 export const menuGiftReplay = isKorean ? '🎁 선물 다시 보기' : '🎁 Open the gift again';
+export const menuSunriseReplay = isKorean ? '🌅 해돋이 다시 보기' : '🌅 Watch the sunrise again';
 export const menuTodayWork  = (time: string): string =>
   isKorean ? `📊 오늘 총 작업: ${time}` : `📊 Today: ${time}`;
 export const menuSessionWork = (sessionTime: string, workTime: string): string =>

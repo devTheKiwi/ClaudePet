@@ -1,9 +1,11 @@
 /**
- * 연말 선물 (2026 → 2027) — NewYear.swift 의 NewYearParty · GiftWindow · NewYearShow 포팅.
+ * 연말 선물과 새해 복주머니 (2026 → 2027) — NewYear.swift 의 Surprise · NewYearParty · GiftWindow, Show.swift 의 NewYearShow 포팅.
  *
- * 업데이트하고 나면 펫 머리 위에 선물 상자가 뜬다. 누를 때까지 따라다니고, 한 번 누르면 다시는 안 뜬다.
- * 누르면 펫들이 땅속으로 들어가고, 상자를 이고 있던 펫이 커다랗게 튀어나와 불꽃놀이 속에서 뛰고 윙크한다.
- * 열어 본 다음에는 메뉴의 "선물 다시 보기"로 또 볼 수 있다. 2027년 1월 1일이 되면 상자도 메뉴도 사라진다.
+ * 펫 머리 위에 연말에는 선물 상자가, 새해에는 복주머니가 뜬다. 누를 때까지 따라다니고, 한 번 누르면 다시는 안 뜬다.
+ * 누르면 펫들이 땅속으로 쏙 들어가고 화면 전체에 장면이 펼쳐진다. 열어 본 다음에는 메뉴의 "다시 보기"로 또 볼 수 있다.
+ *
+ * - 연말 선물: 상자를 이고 있던 펫이 커다랗게 튀어나와 불꽃놀이 속에서 뛰고 윙크한다 (renderer/newyear.ts)
+ * - 새해 복주머니: 펫들 뒤로 새해 첫 해가 떠오른다 (renderer/sunrise.ts)
  */
 
 import { BrowserWindow, ipcMain, screen, BrowserWindowConstructorOptions } from 'electron';
@@ -25,8 +27,24 @@ export interface PartyPet {
   sessionStart: number;
 }
 
-/** "올 한 해 수고 많았어"는 올해 안에만 맞는 인사라, 새해가 되는 순간 상자도 다시 보기도 치운다 */
+/** 철에 맞춰 펫 머리 위에 뜨는 것 */
+type Surprise = 'gift' | 'sunrise';
+
+/** 연말 선물 상자는 여기까지. "올 한 해 수고 많았어"는 올해 안에만 맞는 인사라, 새해가 되는 순간 복주머니로 바뀐다 */
 const NEW_YEAR = new Date(2027, 0, 1).getTime();
+/** 새해 복주머니는 여기까지. 1월 1일부터 일주일(7일까지)만 두고, 지나면 다시 보기까지 치운다 */
+const SUNRISE_END = new Date(2027, 0, 8).getTime();
+
+function surpriseNow(): Surprise | null {
+  const now = Date.now();
+  return now < NEW_YEAR ? 'gift' : now < SUNRISE_END ? 'sunrise' : null;
+}
+
+const OPENED = { gift: 'giftOpened', sunrise: 'sunriseOpened' } as const;   // 설정에 적어 두는 이름
+const WORDS = {
+  gift: { greeting: S.yearEndGreeting, wish: S.yearEndWish, replay: S.menuGiftReplay },
+  sunrise: { greeting: S.newYearGreeting, wish: S.newYearWish, replay: S.menuSunriseReplay },
+};
 const FRIENDS = 4;
 
 const GIFT_WIDTH = 84;
@@ -47,15 +65,17 @@ export class NewYearParty {
     });
   }
 
-  /** 상자를 열어 본 다음부터 새해 전까지 메뉴에 "다시 보기"를 둔다 */
-  canReplay(): boolean {
-    return this.settings.giftOpened && Date.now() < NEW_YEAR;
+  /** 열어 본 다음부터 철이 지날 때까지 메뉴에 둘 "다시 보기". 둘 때가 아니면 null */
+  replayLabel(): string | null {
+    const surprise = surpriseNow();
+    return surprise && this.settings[OPENED[surprise]] ? WORDS[surprise].replay : null;
   }
 
   /** 말풍선 위치와 같은 15fps 타이머에서 부른다 */
   tick(sessions: Iterable<PartyPet>): void {
     if (this.show) return;   // 상자는 장면이 이어받는다
-    if (this.settings.giftOpened || Date.now() >= NEW_YEAR) {
+    const surprise = surpriseNow();
+    if (!surprise || this.settings[OPENED[surprise]]) {
       this.dropGift();
       return;
     }
@@ -70,35 +90,35 @@ export class NewYearParty {
       return;
     }
     this.holder = pet.petWindow;
-    this.gift ??= new GiftWindow();
+    if (this.gift?.surprise !== surprise) this.dropGift();   // 새해가 되는 순간 상자가 복주머니로 바뀐다
+    this.gift ??= new GiftWindow(surprise);
     this.gift.follow(pet.petWindow.getCenter(), pet.bubble.isVisible() ? pet.bubble.window.getBounds().y : null, this.settings.skin);
   }
 
   private open(): void {
     if (this.show || !this.gift) return;
-    this.start(this.pets, this.gift.boxPoint(), () => {
-      this.settings.giftOpened = true;
+    const { surprise } = this.gift;
+    this.start(surprise, this.pets, this.gift.boxPoint(), () => {
+      this.settings[OPENED[surprise]] = true;
       this.dropGift();   // 장면 속 상자가 보인 다음에 치워야 깜빡이지 않는다
     });
   }
 
-  /** 메뉴의 "선물 다시 보기". 우클릭한 펫이 주인공이고, 트레이에서 누르면 가장 오래된 펫이 주인공이다 */
+  /** 메뉴의 "다시 보기". 우클릭한 펫이 주인공이고, 트레이에서 누르면 가장 오래된 펫이 주인공이다 */
   replay(sessions: Iterable<PartyPet>, hero?: PetWindow): void {
-    if (this.show || !this.canReplay()) return;
+    const surprise = surpriseNow();
+    if (this.show || !surprise || !this.settings[OPENED[surprise]]) return;
     const pets = Array.from(sessions);
     this.holder = hero ?? onScreen(pets)[0]?.petWindow ?? null;
     const { workArea } = screen.getPrimaryDisplay();
     const over = this.holder?.getCenter() ?? { x: workArea.x + workArea.width / 2, y: workArea.y + workArea.height - 60 };
-    this.start(pets, { x: over.x, y: over.y + SINK - BOX_FLOOR });
+    this.start(surprise, pets, { x: over.x, y: over.y + SINK - BOX_FLOOR });
   }
 
-  private start(pets: PartyPet[], giftAt: { x: number; y: number }, onShown?: () => void): void {
+  private start(surprise: Surprise, pets: PartyPet[], giftAt: { x: number; y: number }, onShown?: () => void): void {
     const hidden = onScreen(pets).map((p) => p.petWindow);
-    const request = {
-      cast: this.cast(pets).map((guest) => ({ ...guest, skin: this.settings.skin })),
-      greeting: S.yearEndGreeting,
-      wish: S.yearEndWish,
-    };
+    const { greeting, wish } = WORDS[surprise];
+    const request = { surprise, greeting, wish, cast: this.cast(pets).map((guest) => ({ ...guest, skin: this.settings.skin })) };
     this.show = new ShowWindow(giftAt, request, {
       shown: () => {
         onShown?.();
@@ -169,7 +189,7 @@ function overlay(options: BrowserWindowConstructorOptions): BrowserWindow {
   return window;
 }
 
-/** 펫 머리 위에 떠 있는 상자 + "눌러 봐!" 말풍선 */
+/** 펫 머리 위에 떠 있는 상자(복주머니) + "눌러 봐!" 말풍선 */
 class GiftWindow {
   private readonly window = overlay({ width: GIFT_WIDTH, height: GIFT_HEIGHT });
   private ready = false;
@@ -177,7 +197,7 @@ class GiftWindow {
   private lift: number | null = null;   // 펫 창 위쪽에서 상자 창 바닥까지 높이
   private spot = { x: 0, y: 0 };
 
-  constructor() {
+  constructor(readonly surprise: Surprise) {
     this.window.loadFile(path.join(__dirname, '..', 'renderer', 'gift.html'));
     this.window.webContents.on('did-finish-load', () => { this.ready = true; });
   }
@@ -196,7 +216,7 @@ class GiftWindow {
     if (!this.ready || this.window.isDestroyed()) return;
     if (this.skin !== skin) {
       this.skin = skin;
-      this.window.webContents.send('newyear:look', { label: S.giftLabel, skin });
+      this.window.webContents.send('newyear:look', { surprise: this.surprise, label: S.giftLabel, skin });
     }
     const target = Math.max(-SINK, bubbleTop === null ? -SINK : pet.y - bubbleTop);
     this.lift = this.lift === null ? target : this.lift + (target - this.lift) * 0.35;

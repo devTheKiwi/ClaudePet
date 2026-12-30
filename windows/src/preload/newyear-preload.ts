@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
-// 연말 선물: 펫 머리 위 상자(gift.html)와 화면 전체 장면(newyear.html)이 같이 쓴다. 타입은 renderer/newyear-art.ts
+// 연말 선물과 새해 복주머니: 펫 머리 위 상자(gift.html)와 화면 전체 장면(newyear.html)이 같이 쓴다. 타입은 renderer/newyear-art.ts
 contextBridge.exposeInMainWorld('newYearBridge', {
   onLook: (cb: (look: any) => void) => {
     ipcRenderer.on('newyear:look', (_e, look) => cb(look));

@@ -1,29 +1,16 @@
 /**
  * 연말 선물 장면 (2026 → 2027) — NewYear.swift 의 NewYearPlan · NewYearScene 포팅.
- *
- * 화면을 덮는 투명한 창에 그린다. 큰 펫은 새로 그리지 않고 바탕화면 펫 그림(pet.ts)을 그대로 크게 그린다.
- * 장면은 시각 t 로만 정해지고 난수도 씨앗이 고정이라, 맥과 같은 자리에 같은 것이 나온다.
- * 캔버스 두 장을 겹친다: 아래 #light 에 밤하늘과 불꽃(newyear-light.ts), 위 #scene 에 나머지.
+ * 밤하늘과 불꽃은 newyear-light.ts 가 그린다.
  */
 
 import { BODY_COLORS, drawBigPet, drawBigSprout, PetLook } from './pet.js';
 import { BOX_SCALE, drawBox, drawHeart, drawLid, LID_Y, ShowRequest } from './newyear-art.js';
 import { Light, makeLight } from './newyear-light.js';
+import { circle, clamp, Ctx, dice, landing, lerp, Line, pop, Show, TURN } from './show.js';
 
-export const LENGTH = 8.8;
-const STILLS = [3.5, 5.85];   // "애니메이션 효과"를 끈 사람에겐 올해 한 장면, 내년 한 장면만
-const STILL_EACH = 2.8;
-/** 뛰던 주인공의 발이 n 번째로 땅에 닿는 때. 짝수 번째가 크게 뛰었다 내려오는 순간이다 */
-const landing = (n: number): number => (n * Math.PI) / 0.4 / 15;
 const CHANGE_AT = landing(8);   // 쿵 내려오면 2026 이 2027 로, 올해 인사가 내년 인사로 바뀐다
 const WINK_AT = landing(10);    // 멈춰 서서 윙크하고, 끝나면 이어서 뛴다
 const WINK_FOR = 1.1;
-
-const TURN = Math.PI * 2;
-const clamp = (x: number, low = 0, high = 1): number => Math.min(high, Math.max(low, x));
-const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
-/** 0 → 1 로 가면서 살짝 넘쳤다 제자리 */
-const pop = (k: number): number => 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2;
 
 // ===== 장면에 놓을 것들 (NewYear.swift 와 같은 순서로 뽑아야 같은 자리에 놓인다) =====
 
@@ -88,11 +75,7 @@ function outline(digit: number): [number, number][] {
 }
 
 function makePlan(w: number, h: number) {
-  let seed = 20270101;
-  const roll = (low = 0, high = 1): number => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return low + (high - low) * (seed / 4294967296);
-  };
+  const roll = dice(20270101);
   // 1440×900 화면을 1로 본 크기. 큰 모니터에서는 불꽃과 색종이도 같이 커진다
   const unit = Math.max(0.7, Math.min(w / 1440, h / 900));
   const tall = Math.min(h * 0.23, w * 0.215);
@@ -165,87 +148,26 @@ function makePlan(w: number, h: number) {
 
 // ===== 장면 =====
 
-type Ctx = CanvasRenderingContext2D;
-interface Letter { edge: HTMLCanvasElement; face: HTMLCanvasElement; x: number; left: number; top: number; w: number; h: number }
-interface Line { letters: Letter[]; size: number; step: number }
-
-const FONT = '-apple-system, "Segoe UI", "Malgun Gothic", system-ui, sans-serif';
-
-export class Scene {
-  private readonly ctx: Ctx;
+export class YearEnd extends Show {
+  readonly length = 8.8;
+  readonly stills = [3.5, 5.85];   // 올해 한 장면, 내년 한 장면
+  readonly stillEach = 2.8;
   private readonly light: Light;
   private readonly plan: ReturnType<typeof makePlan>;
   private readonly greeting: Line;
   private readonly wish: Line;
-  private readonly petUnit: number;
 
-  constructor(private readonly request: ShowRequest, private readonly w: number, private readonly h: number, lightCanvas: HTMLCanvasElement, sceneCanvas: HTMLCanvasElement) {
-    // 4K 화면에서도 버벅이지 않게 그리는 픽셀 수를 묶는다
-    const pixels = Math.min(window.devicePixelRatio || 1, Math.sqrt(4_200_000 / (w * h)));
-    for (const canvas of [lightCanvas, sceneCanvas]) {
-      canvas.width = Math.round(w * pixels);
-      canvas.height = Math.round(h * pixels);
-    }
-    this.ctx = sceneCanvas.getContext('2d')!;
+  constructor(request: ShowRequest, w: number, h: number, lightCanvas: HTMLCanvasElement, sceneCanvas: HTMLCanvasElement) {
+    super(request, w, h, lightCanvas, sceneCanvas);
     this.light = makeLight(lightCanvas, w, h);
     this.plan = makePlan(w, h);
-    // 주인공은 화면 높이의 43%, 친구들은 그 절반쯤
-    this.petUnit = Math.min((h * 0.43) / 60, (w * 0.37) / 44);
-
-    this.greeting = this.cut(request.greeting, '#fff', 0.055, pixels);
-    this.wish = this.cut(request.wish, '#ffe08a', 0.0385, pixels);
-  }
-
-  /** 한 줄을 한 글자씩 튀어나올 수 있게 따로 찍어 둔다 */
-  private cut(text: string, color: string, step: number, pixels: number): Line {
-    const { w, h } = this;
     const base = Math.min(h * 0.082, w * 0.082);
-    this.ctx.font = `900 ${base}px ${FONT}`;
-    const size = base * Math.min(1, (w * 0.88) / this.ctx.measureText(text).width);   // 세로 화면에서 긴 영어가 안 잘리게
-    const font = `900 ${size}px ${FONT}`;
-    this.ctx.font = font;
-    const start = w / 2 - this.ctx.measureText(text).width / 2;
-    const spots: [string, number][] = [];
-    for (let i = 0; i < text.length; i++) {
-      if (text[i] === ' ') continue;
-      const right = this.ctx.measureText(text.slice(0, i + 1)).width;   // 글자 사이 간격(커닝)까지 맞는 자리
-      spots.push([text[i], start + right - this.ctx.measureText(text[i]).width / 2]);
-    }
-    const letters = spots.map(([letter, x]) => this.write(letter, x, font, color, size * 0.17, pixels));
-    return { letters, size, step: step * Math.min(1, 8.2 / letters.length) };   // 글자가 많은 영어도 비슷한 시간에 다 나오게
-  }
-
-  /** (left, top) 은 글자 가운데(기준선 위 0.35 글자)에서 그림 왼쪽 위까지 */
-  private write(text: string, x: number, font: string, color: string, edge: number, pixels: number): Letter {
-    const size = parseFloat(font.split(' ')[1]);
-    this.ctx.font = font;
-    const w = this.ctx.measureText(text).width + edge * 2 + size * 0.2;
-    const h = size * 1.5 + edge * 2;
-    const paint = (draw: (ctx: Ctx) => void): HTMLCanvasElement => {
-      const picture = document.createElement('canvas');
-      picture.width = Math.ceil(w * pixels);
-      picture.height = Math.ceil(h * pixels);
-      const ctx = picture.getContext('2d')!;
-      ctx.scale(pixels, pixels);
-      ctx.font = font;
-      ctx.textAlign = 'center';
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = edge;
-      ctx.strokeStyle = 'rgba(16, 14, 52, 0.85)';
-      ctx.fillStyle = color;
-      draw(ctx);
-      return picture;
-    };
-    const baseline = h / 2 + size * 0.35;
-    return {
-      edge: paint((ctx) => ctx.strokeText(text, w / 2, baseline)),
-      face: paint((ctx) => ctx.fillText(text, w / 2, baseline)),
-      x, left: -w / 2, top: -h / 2, w, h,
-    };
+    this.greeting = this.cut(request.greeting, '#fff', 'rgba(16, 14, 52, 0.85)', 0.055, base);
+    this.wish = this.cut(request.wish, '#ffe08a', 'rgba(16, 14, 52, 0.85)', 0.0385, base);
   }
 
   draw(t: number): void {
-    const { ctx, light, plan, w, h } = this;
+    const { ctx, light, plan } = this;
     const ending = 1 - clamp((t - 7.9) / 0.8);
     const fade = clamp(t / 0.45) * ending;
 
@@ -255,9 +177,7 @@ export class Scene {
     this.drawGiftSparks(t);
     light.end();
 
-    ctx.setTransform(ctx.canvas.width / w, 0, 0, ctx.canvas.height / h, 0, 0);
-    ctx.globalAlpha = 1;
-    ctx.clearRect(0, 0, w, h);
+    this.clear(ctx);
     for (const scrap of plan.scraps) if (!scrap.front) this.drawScrap(scrap, t, fade);
     this.drawPets(t);
     this.drawGift(t);
@@ -463,7 +383,7 @@ export class Scene {
     ctx.rotate(-tilt);
     ctx.scale(unit, unit);
     ctx.translate(-48, -60);   // 펫 창 좌표에서 발끝 가운데
-    drawBigPet(ctx, look, frame, wink);
+    drawBigPet(ctx, look, frame, { left: wink });
     ctx.restore();
   }
 
@@ -492,73 +412,9 @@ export class Scene {
 
   /** 올해 인사가 위로 날아가고, 그 자리에 내년 인사가 튀어나온다 */
   private drawWords(t: number): void {
-    this.drawLine(this.greeting, t, 2.15, CHANGE_AT);
-    this.drawLine(this.wish, t, CHANGE_AT + 0.14);
+    const { plan } = this;
+    const y = plan.greetingY - this.greeting.size * 0.35;
+    this.drawLine(this.greeting, y, plan.digitHeight * 0.01, t, 2.15, CHANGE_AT);
+    this.drawLine(this.wish, y, plan.digitHeight * 0.01, t, CHANGE_AT + 0.14);
   }
-
-  /** from 부터 한 글자씩 튀어나오고, goneFrom 부터 한 글자씩 위로 날아간다 */
-  private drawLine(line: Line, t: number, from: number, goneFrom = Infinity): void {
-    const { ctx, plan } = this;
-    const leaving = 1 - clamp((t - 7.35) / 0.45);
-    const y = plan.greetingY - this.greeting.size * 0.35;   // 글자 가운데 높이
-    for (const layer of ['edge', 'face'] as const) {   // 테두리를 먼저 다 깔아야 옆 글자를 파먹지 않는다
-      line.letters.forEach((letter, i) => {
-        const k = clamp((t - from - i * line.step) / 0.34);
-        const gone = clamp((t - goneFrom - i * line.step * 0.3) / 0.22);
-        const alpha = clamp(k * 3) * (1 - gone) * leaving;
-        if (alpha <= 0.01) return;
-        const wave = Math.sin(t * 5 + i * 0.7) * plan.digitHeight * 0.01 * clamp(t - from - 0.85);
-        const zoom = Math.max(0.01, pop(k)) * (1 - gone * 0.3);
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.translate(letter.x, y + wave - gone * gone * line.size * 0.9);
-        ctx.scale(zoom, zoom);
-        ctx.drawImage(letter[layer], letter.left, letter.top, letter.w, letter.h);
-        ctx.restore();
-      });
-    }
-  }
-}
-
-function circle(ctx: Ctx, color: string, x: number, y: number, rx: number, ry = rx): void {
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.ellipse(x, y, rx, ry, 0, 0, TURN);
-  ctx.fill();
-}
-
-// ===== 메인 프로세스와 주고받기: 요청 → 준비됨 → (창이 뜨면) 시작 → 보임 → 끝 =====
-
-const bridge = window.newYearBridge;
-if (bridge) {
-  bridge.onRequest((request) => {
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const length = still ? STILL_EACH * 2 : LENGTH;
-    const scene = new Scene(request, window.innerWidth, window.innerHeight,
-      document.getElementById('light') as HTMLCanvasElement, document.getElementById('scene') as HTMLCanvasElement);
-    scene.draw(still ? STILLS[0] : 0);
-    document.body.style.opacity = still ? '0' : '1';
-
-    bridge.onGo(() => {
-      let startedAt = 0;
-      let shown = false;
-      const step = (now: number): void => {
-        startedAt ||= now;
-        const t = (now - startedAt) / 1000;
-        if (t > 0.05 && !shown) {   // 몇 장면 지나면 확실히 화면에 나와 있다
-          shown = true;
-          bridge.shown();
-        }
-        if (t >= length) {
-          bridge.done();
-          return;
-        }
-        scene.draw(still ? STILLS[t < STILL_EACH ? 0 : 1] : t);
-        if (still) document.body.style.opacity = String(clamp(t / 0.4) * (1 - clamp((t - length + 0.6) / 0.6)));
-        requestAnimationFrame(step);
-      };
-      requestAnimationFrame(step);
-    });
-    bridge.ready();
-  });
 }

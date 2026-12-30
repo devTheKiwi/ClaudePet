@@ -30,7 +30,7 @@ export class TrayManager {
     this.rebuildMenu([], null);
   }
 
-  rebuildMenu(sessions: TraySessionEntry[], updateVersion: string | null, canReplayGift = false): void {
+  rebuildMenu(sessions: TraySessionEntry[], updateVersion: string | null, replayLabel: string | null = null): void {
     // 트레이 아이콘 배지 — 업데이트 있으면 우상단 점 (메뉴 안 열어도 항상 보임)
     const wantBadge = updateVersion !== null;
     if (wantBadge !== this.badgeOn) {
@@ -59,9 +59,9 @@ export class TrayManager {
 
     menu.append(new MenuItem({ type: 'separator' }));
 
-    // 연말 선물을 열어 본 다음부터 새해 전까지만 (newyear.ts)
-    if (canReplayGift) {
-      menu.append(new MenuItem({ label: S.menuGiftReplay, click: () => this.onReplayGift?.() }));
+    // 연말 선물이나 새해 복주머니를 열어 본 다음부터 철이 지날 때까지만 (newyear.ts)
+    if (replayLabel) {
+      menu.append(new MenuItem({ label: replayLabel, click: () => this.onReplayGift?.() }));
       menu.append(new MenuItem({ type: 'separator' }));
     }
 

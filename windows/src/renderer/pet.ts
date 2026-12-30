@@ -59,7 +59,7 @@ const PUPIL_COLOR = 'rgb(38, 38, 38)';
 
 // ===== State =====
 
-// 펫 창(pet.html)에서는 #pet 에 그린다. 연말 선물 장면(newyear.ts)은 #pet 없이 이 그림만 빌려 쓴다 (drawBigPet).
+// 펫 창(pet.html)에서는 #pet 에 그린다. 화면 전체 장면(show.ts)은 #pet 없이 이 그림만 빌려 쓴다 (drawBigPet).
 const canvas = document.getElementById('pet') as HTMLCanvasElement | null;
 let ctx = canvas?.getContext('2d') as CanvasRenderingContext2D;
 const W = 96;
@@ -76,7 +76,7 @@ let workingSeconds = 0;
 let showTimer = true;
 let animationFrame = 0;
 let showsParticles = true;   // 꽃잎·비눗방울·낙엽·눈을 같이 그릴지 (크게 찍을 때는 색종이가 대신해서 뺀다)
-let wink = 0;                // 윙크: 왼쪽 눈이 감긴 정도 (0 = 뜸, 1 = 감음)
+let face = { left: 0, right: 0, asleep: false, bow: 0 };   // 크게 찍을 때의 얼굴 (바탕화면 펫은 늘 이대로)
 
 // 봄 에디션 파티클
 const petals: Petal[] = [];
@@ -366,21 +366,28 @@ export interface PetLook {
   skin: PetSkin;
 }
 
+export interface Face {
+  left: number;      // 왼쪽 눈이 감긴 정도 (0 = 뜸, 1 = 감음)
+  right: number;
+  asleep: boolean;   // 감은 눈: 자는 눈(◡), 아니면 웃는 눈(◠)
+  bow: number;       // 고개 숙인 정도 (0 ~ 1). 얼굴이 아래로 내려간다
+}
+
 export const BODY_COLORS = PALETTE.map((c) => c.body);
 
 /**
  * 바탕화면 펫과 같은 그림을 다른 캔버스에 원하는 순간의 모습으로 그린다.
  * 좌표는 펫 창 그대로(가로 가운데 48, 발끝 60)이고, 크기와 자리는 부르는 쪽이 target 에 맞춰 둔다.
  */
-export function drawBigPet(target: CanvasRenderingContext2D, look: PetLook, frame: number, winkAmount: number): void {
+export function drawBigPet(target: CanvasRenderingContext2D, look: PetLook, frame: number, looks: Partial<Face> = {}, mood: PetState = 'happy'): void {
   ctx = target;
   color = PALETTE[look.color] || PALETTE[0];
   petMode = look.mode;
   winterHat = look.hat;
   skin = look.skin;
-  state = 'happy';
+  state = mood;
   animationFrame = frame;
-  wink = winkAmount;
+  face = { left: 0, right: 0, asleep: false, bow: 0, ...looks };
   showTimer = false;
   showsParticles = false;
   drawPet();
@@ -486,17 +493,19 @@ function drawPet(): void {
   const headY = bodyY + bodyHeight - 14;
   fillRoundRect(headX, headY, headWidth, headHeight, 11);
 
+  const faceY = bodyY - face.bow * 5;
+
   // === 겨울 루돌프: 코 빛 (눈보다 먼저 깔아야 눈 흰자가 빛에 안 덮인다) ===
-  if (isRudolph) drawRudolphNoseGlow(centerX, bodyY);
+  if (isRudolph) drawRudolphNoseGlow(centerX, faceY);
 
   // === 눈 ===
-  const eyeY = bodyY + bodyHeight - 6;
+  const eyeY = faceY + bodyHeight - 6;
   const leftEyeX = centerX - 9;
   const rightEyeX = centerX + 3;
 
   ctx.fillStyle = EYE_WHITE;
-  if (wink === 0) fillEllipse(leftEyeX, eyeY, 7, 8);
-  fillEllipse(rightEyeX, eyeY, 7, 8);
+  if (face.left === 0) fillEllipse(leftEyeX, eyeY, 7, 8);
+  if (face.right === 0) fillEllipse(rightEyeX, eyeY, 7, 8);
 
   // 동공
   ctx.fillStyle = PUPIL_COLOR;
@@ -505,18 +514,19 @@ function drawPet(): void {
   else if (state === 'walkingRight') pupilDx = 1.5;
   else pupilDx = Math.sin(animationFrame * 0.1) * 1;
 
-  if (wink === 0) fillEllipse(leftEyeX + 2 + pupilDx, eyeY + 2.5, 3.5, 3.5);
-  fillEllipse(rightEyeX + 2 + pupilDx, eyeY + 2.5, 3.5, 3.5);
+  if (face.left === 0) fillEllipse(leftEyeX + 2 + pupilDx, eyeY + 2.5, 3.5, 3.5);
+  if (face.right === 0) fillEllipse(rightEyeX + 2 + pupilDx, eyeY + 2.5, 3.5, 3.5);
 
   // === 겨울: 루돌프 빨간 코 / 세션 펫 볼터치 ===
-  if (isRudolph) drawRudolphNose(centerX, bodyY);
-  else if (skin === 'winter') drawWinterCheeks(centerX, bodyY);
+  if (isRudolph) drawRudolphNose(centerX, faceY);
+  else if (skin === 'winter') drawWinterCheeks(centerX, faceY);
 
   // === Desktop 모드: 동그란 뿔테 (겨울엔 루돌프라 안경을 벗는다) ===
   if (petMode === 'desktop' && !isRudolph) {
     drawGlasses(centerX, leftEyeX, rightEyeX, eyeY);
   }
-  if (wink > 0) drawWink(leftEyeX, eyeY, pupilDx);   // 안경알에 흐려지지 않게 안경 다음에
+  if (face.left > 0) drawShutEye(leftEyeX, eyeY, pupilDx, face.left);   // 안경알에 흐려지지 않게 안경 다음에
+  if (face.right > 0) drawShutEye(rightEyeX, eyeY, pupilDx, face.right);
 
   // === 작업 중 이펙트 ===
   if (claudeStatus === 'working') {
@@ -557,23 +567,24 @@ function drawPet(): void {
   }
 }
 
-// ===== Wink =====
+// ===== 감은 눈 =====
 
-/** 감기는 눈: 흰자와 동공이 납작해지다가, 다 감기면 동공 색 둥근 선(◠) 하나가 된다 */
-function drawWink(eyeX: number, eyeY: number, pupilDx: number): void {
-  if (wink >= 0.75) {
+/** 감기는 눈: 흰자와 동공이 납작해지다가, 다 감기면 동공 색 둥근 선(웃는 눈 ◠, 자는 눈 ◡) 하나가 된다 */
+function drawShutEye(eyeX: number, eyeY: number, pupilDx: number, shut: number): void {
+  if (shut >= 0.75) {
+    const [ends, middle] = face.asleep ? [4.6, 0.4] : [2.4, 6.6];
     ctx.save();
     ctx.strokeStyle = PUPIL_COLOR;
     ctx.lineWidth = 1.9;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(eyeX + 0.1, eyeY + 2.4);
-    ctx.bezierCurveTo(eyeX + 1.5, eyeY + 6.6, eyeX + 5.5, eyeY + 6.6, eyeX + 6.9, eyeY + 2.4);
+    ctx.moveTo(eyeX + 0.1, eyeY + ends);
+    ctx.bezierCurveTo(eyeX + 1.5, eyeY + middle, eyeX + 5.5, eyeY + middle, eyeX + 6.9, eyeY + ends);
     ctx.stroke();
     ctx.restore();
     return;
   }
-  const open = 1 - wink;
+  const open = 1 - shut;
   const middle = eyeY + 3.6;
   const flat = (x: number, y: number, w: number, h: number): void => fillEllipse(x, middle + (y - middle) * open, w, h * open);
   ctx.fillStyle = EYE_WHITE;
