@@ -55,9 +55,16 @@ class ClaudeMonitor {
     private var lastStatus: [String: ClaudeStatus] = [:]
 
     /// Codex 세션은 Codex 가 남기는 기록 파일(~/.codex/sessions)에서 찾는다. 훅을 설치하지 않는다
-    private let codexScanner = CodexSessionScanner()
+    private let codexScanner = CodexSessionScanner()   // codexQueue 안에서만 쓴다
+    private let codexQueue = DispatchQueue(label: "claudepet.codex", qos: .utility)
+    private var codexScanning = false
+    private var codexFound: (sessions: [CodexLiveSession], known: Set<String>) = ([], [])
     /// "에이전트" 메뉴에서 Codex 를 켰는가. false 면 기록 파일을 읽지 않는다. 앱이 동기화마다 정한다
-    var codexEnabled = false
+    var codexEnabled = false {
+        didSet { if !codexEnabled { codexFound = ([], []) } }
+    }
+    /// 뒤에서 읽어 보니 Codex 세션이 늘거나 줄거나 상태가 바뀌었을 때 부른다 (다음 확인을 기다리지 않게)
+    var onCodexChange: (() -> Void)?
 
     func isDesktopRunning() -> Bool {
         return NSWorkspace.shared.runningApplications.contains {
@@ -106,6 +113,10 @@ class ClaudeMonitor {
             let cwd = json["cwd"] as? String ?? ""
             let tool = json["tool"] as? String ?? "none"
 
+            // 다른 도구가 설치한 훅이 Codex 세션을 상태 파일로 남겼어도, Codex 를 끈 동안에는 띄우지 않는다
+            let agent = AgentKind.parse(json["agent"])
+            if agent == .codex && !codexEnabled { continue }
+
             let status: ClaudeStatus
             switch event {
             case "UserPromptSubmit", "PreToolUse":
@@ -146,7 +157,7 @@ class ClaudeMonitor {
                 app: json["app"] as? String ?? "",
                 term: json["term"] as? String ?? "",
                 orcaTerminal: json["orca_terminal"] as? String ?? "",
-                agent: AgentKind.parse(json["agent"])
+                agent: agent
             ))
         }
 
@@ -154,11 +165,10 @@ class ClaudeMonitor {
         lastStatus = lastStatus.filter { onDisk.contains($0.key) }   // 상태 파일이 사라진 세션은 잊는다
         sessionsOnDisk = onDisk
 
-        // Codex 를 켰을 때만 Codex 세션을 기록 파일에서 찾는다. 같은 번호의 Claude 상태 파일이 있으면(있을 수 없지만) 그쪽을 둔다
+        // Codex 를 켰을 때만 Codex 세션을 기록 파일에서 찾는다. 같은 번호의 상태 파일이 있으면(다른 도구의 훅) 그쪽을 둔다
         guard codexEnabled else { return sessions }
-        for live in codexScanner.scan(now: Date(), idleHideAfter: idleHideAfter, excluding: onDisk,
-                                      terminalCwds: CodexProcesses.terminalCwds(),
-                                      desktopRunning: isCodexDesktopRunning()) {
+        scanCodex(idleHideAfter: idleHideAfter, excluding: onDisk)
+        for live in codexFound.sessions where !onDisk.contains(live.sessionId) {
             sessions.append(SessionInfo(
                 sessionId: live.sessionId,
                 status: live.activity == .working ? .working : .idle,
@@ -169,7 +179,33 @@ class ClaudeMonitor {
                 agent: .codex
             ))
         }
-        sessionsOnDisk.formUnion(codexScanner.knownIds)
+        sessionsOnDisk.formUnion(codexFound.known)
         return sessions
+    }
+
+    /// Codex 기록을 뒤에서 다시 읽는다. 큰 기록은 처음 읽는 데 0.4초쯤 걸려서, 여기서 기다리면 그동안 펫이 멈춘다.
+    /// 앞서 시작한 것이 아직이면 이번에는 넘어간다.
+    private func scanCodex(idleHideAfter: Int, excluding shown: Set<String>) {
+        guard !codexScanning else { return }
+        codexScanning = true
+        let desktopRunning = isCodexDesktopRunning()
+        codexQueue.async { [weak self, codexScanner] in
+            let found = autoreleasepool {
+                codexScanner.scan(now: Date(), idleHideAfter: idleHideAfter, excluding: shown,
+                                  terminalCwds: CodexProcesses.terminalCwds(), desktopRunning: desktopRunning)
+            }
+            let known = codexScanner.knownIds
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.codexScanning = false
+                guard self.codexEnabled else { return }
+                let before = self.codexFound.sessions
+                self.codexFound = (found, known)
+                // 기록 시각은 일하는 내내 바뀌므로 견주지 않는다 (견주면 쉬지 않고 다시 읽게 된다)
+                if found.map(\.sessionId) != before.map(\.sessionId) || found.map(\.activity) != before.map(\.activity) {
+                    self.onCodexChange?()
+                }
+            }
+        }
     }
 }

@@ -712,6 +712,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Monitoring
 
     private func startMonitoring() {
+        claudeMonitor.onCodexChange = { [weak self] in self?.syncSessions() }
         Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             self?.syncSessions()
         }
